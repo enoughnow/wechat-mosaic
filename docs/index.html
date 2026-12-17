@@ -81,6 +81,19 @@ noscript{display:block;padding:14px;background:#fff6db}
 @media(max-width:580px){a.navlink{display:none}footer{font-size:12px}#local-note{font-size:12px}}
 @media(min-width:366px) and (max-width:580px){a.brandtag{display:inline-block;font-size:11px;padding:2px 5px}}
 @media(max-width:350px){h1{font-size:16px}.brand svg{width:28px;height:28px}header>.row>.row:last-child{gap:0}}
+
+a.starLink{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;font-weight:600;text-decoration:none;font-size:13px;padding:6px 11px;border-radius:8px;border:1px solid #d2ddf9;color:#254ec6;background:#f5f8ff}
+a.starLink:hover{border-color:#acbffa;background:#eaf0ff;text-decoration:none}
+a.starLink:hover svg{fill:#ffdb6a;stroke:#9a6400}
+.followup{display:flex;align-items:center;justify-content:space-between;gap:12px 18px;flex-wrap:wrap;border-top:1px solid #e6ebf4;margin-top:18px;padding:15px 0 0;color:#596b84;font-size:13px}
+.followup strong{color:#243e74;font-weight:600}
+#demoActions,.saveProject{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#demoActions button{font-size:13px;padding:4px 7px}
+.saveProject{margin-left:auto}
+@media(max-width:930px){.followup{gap:10px}.ghLabel{display:none}}
+@media(max-width:580px){#demoActions{gap:5px}#demoTruth{flex-basis:100%}#demoActions button{padding:6px 6px 6px 0}a.starLink{font-size:12px;padding:5px 8px;gap:4px}.saveProject{margin:0}.followup{gap:7px;margin-top:14px;padding-top:10px}}
+@media(max-width:472px){a.brandtag{display:none}}
+@media(max-width:365px){header .row:last-child{gap:3px}header #help i{display:none}header #help{padding:4px 1px 4px 3px}header a.starLink{padding:4px 6px}h1{font-size:16px;letter-spacing:0}}
 </style><!-- Aggregated word frequencies from jieba/dict.txt. The MIT License (MIT)
 
 Copyright (c) 2013 Sun Junyi
@@ -103,7 +116,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --></head>
 <body>
 <header><div class="wrap row"><div class="row brand"><svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#315fea"/><g fill="white"><rect x="8" y="8" width="7" height="7" rx="1.6" opacity=".55"/><rect x="17" y="8" width="6" height="6" rx="1.4" opacity=".8"/><rect x="27" y="8" width="5" height="5" rx="1.3"/><rect x="8" y="17" width="7" height="7" rx="1.6" opacity=".8"/><rect x="8" y="26" width="7" height="6" rx="1.5"/><path d="M19 18h12m-6 0v13m-5 0h10" fill="none" stroke="white" stroke-linecap="round" stroke-width="3"/></g></svg><h1>马赛克文字分析</h1><a class="brandtag" title="访问作者的 GitHub 主页" href="https://github.com/enoughnow" target="_blank" rel="noopener noreferrer">by enoughnow</a></div>
-<div class="row"><span class="privacy row" title="图片和分析过程均保留在此页面中"><i data-i="shield"></i>仅在本机处理</span><span class="sep"></span><a class="navlink" href="https://github.com/enoughnow/wechat-mosaic" target="_blank" rel="noopener noreferrer">GitHub ↗</a><button class="flat" id="help"><i data-i="help"></i>使用说明</button></div></div></header>
+<div class="row"><span class="privacy row" title="图片和分析过程均保留在此页面中"><i data-i="shield"></i>仅在本机处理</span><span class="sep"></span><a class="navlink starLink" href="https://github.com/enoughnow/wechat-mosaic" target="_blank" rel="noopener noreferrer" title="打开项目仓库，点击右上角 Star 收藏"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.6 3.05 6.2 6.85.99-4.95 4.82 1.17 6.82L12 18.2l-6.12 3.23 1.17-6.82L2.1 9.79l6.85-.99L12 2.6Z"/></svg><span><span class="ghLabel">GitHub </span>Star</span></a><button class="flat" id="help"><i data-i="help"></i>使用说明</button></div></div></header>
 <main class="wrap">
 <noscript>请启用 JavaScript，或用新版浏览器打开此页面，才能在本机分析截图。</noscript>
 <div class="layout">
@@ -159,6 +172,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --></
 <div id="letters" class="row"></div><div id="alternatives" class="row"></div>
 <div id="diagnostic" class="row"></div><p id="note"></p>
 <div id="checks" hidden><div><label>原始选区</label><div class="strip"><canvas id="before"></canvas></div></div><div><label>候选排版 <small>模拟效果</small></label><div class="strip"><canvas id="after"></canvas></div></div></div>
+<div class="followup" id="support" hidden>
+<div id="demoActions" hidden>
+<span id="demoTruth">合成示例原文　<strong id="referenceText"></strong></span>
+<button class="link" id="anotherDemo" type="button">换个示例</button>
+<button class="link" id="shareDemo" type="button" title="只复制公开合成示例的网址">复制演示链接</button>
+</div>
+<div class="saveProject"><span>觉得有用？可以在 GitHub 收藏</span><a class="starLink" href="https://github.com/enoughnow/wechat-mosaic" target="_blank" rel="noopener noreferrer" title="打开项目仓库，点击右上角 Star 收藏"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.6 3.05 6.2 6.85.99-4.95 4.82 1.17 6.82L12 18.2l-6.12 3.23 1.17-6.82L2.1 9.79l6.85-.99L12 2.6Z"/></svg><span>Star</span></a></div>
+</div>
 </div>
 </div></section>
 <div class="row bottom"><span>图片只在当前页面处理，关闭页面后清空。</span><span>色块匹配存在多解，结果仅供核对。</span></div>
@@ -1285,6 +1306,7 @@ function detect(){
  return found;
 }
 function newImage(canvas,sample=false){
+ if(!sample) setDemoId('');
  cleanResult();sourceToken++;original=canvas;isDemo=sample;w=canvas.width;h=canvas.height;raw=original.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
  processed=null;view=0;selected('view','v',view);stage.classList.add('loaded');stage.dataset.large=h>350&&h/w>.5?'yes':'no';
  for(let k of ['screen','replace','clear','tools','imgTools','imgSize'])show(k,true);
@@ -1294,6 +1316,7 @@ function newImage(canvas,sample=false){
  regions=detect();rect=regions[0]||whole();updateUI();fit();requestAnimationFrame(fit)
 }
 function clearAll(){
+ isDemo=false;setDemoId('');
  sourceToken++;cleanResult();original=processed=raw=rect=null;regions=[];w=h=0;view=0;stage.classList.remove('loaded');stage.dataset.large='no';
  for(let k of ['screen','replace','clear','tools','imgTools','imgSize'])show(k,false);
  for(let k of ['emptyHelp','welcome','sample'])show(k,true);
@@ -1313,6 +1336,7 @@ async function load(file){
  }catch(e){toast(e.message.startsWith('图片')?e.message:'图片读取失败，请换一张未损坏的截图')}finally{URL.revokeObjectURL(url)}
 }
 function useDemo(){
+ setDemoId('demo');
  const can=cv(350,144),c=can.getContext('2d'),x=83,y=demo.top;
  c.fillStyle='#1e1e1e';c.fillRect(0,0,can.width,can.height);
  c.fillStyle='#33466e';c.beginPath();c.roundRect(15,41,49,49,10);c.fill();
@@ -1471,6 +1495,7 @@ function stop(){
  show('busy',false)
 }
 function cleanResult(){
+ show('support',false);
  batch=null;show('batch',false);$('batchRows').replaceChildren();
  stop();idx=-1;result=null;lastMode='';$('text').value='';$('note').textContent='';
  for(const k of ['letters','alternatives','diagnostic'])$(k).replaceChildren();
@@ -1506,6 +1531,11 @@ function run(multi=false){
 function finish(res){
  stop();result=res;show('pending',false);show('output',true);
  let has=!!res.text;
+ show('support',has);show('demoActions',has&&isDemo);
+ if(has&&isDemo){
+  $('referenceText').textContent=demoId==='green'?'明天去公园':'周六一起去吃饭吗';
+  $('anotherDemo').textContent=demoId==='green'?'试试深色气泡':'试试绿色气泡';
+ }
  for(const k of ['letters','sentence','checks','outButtons'])show(k,has);show('alternatives',false);
  if(!has){setGrade('需要调整','warn');$('note').textContent=res.message||'未找到可用的文字区域。';$('note').style.marginTop='0'}
  else{
@@ -1548,11 +1578,11 @@ function renderPair(){
 }
 on('analyze',()=>run());$('text').oninput=()=>{idx=-1;renderLetters();renderPair()};
 on('undo',()=>{if(!result?.text)return;$('text').value=result.text;idx=-1;renderLetters();renderPair()});
-async function copyValue(s){
+async function copyValue(s,message='已复制候选文字',promptLabel='请手动复制以下文字'){
  if(!s)return;
- try{await navigator.clipboard.writeText(s);toast('已复制候选文字')}catch{
+ try{await navigator.clipboard.writeText(s);toast(message)}catch{
  const ta=document.createElement('textarea');ta.value=s;ta.style='position:fixed;left:-9999px;top:0';document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch{}ta.remove();
- if(ok)toast('已复制候选文字');else window.prompt('请手动复制以下文字',s)}
+ if(ok)toast(message);else window.prompt(promptLabel,s)}
 }
 on('copy',()=>copyValue($('text').value));on('copyAll',()=>{if(batch)copyValue(batch.filter(r=>r.text).map(r=>r.edited??r.text).join('\n'))});
 on('compare',()=>{
@@ -1579,6 +1609,31 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;screen.style.cursor='crosshair'}});
 window.onblur=()=>{space=false;drag=null;draw()};
+// Public examples always run the same matching worker as a local screenshot.
+let demoId='';
+const demoURL='https://enoughnow.github.io/wechat-mosaic/#';
+function setDemoId(id){
+ demoId=id;
+ if(!/^https?:$/.test(location.protocol))return;
+ if(!id && !['#demo','#green'].includes(location.hash))return;
+ try{history.replaceState(history.state,'',location.pathname+location.search+(id?'#'+id:''))}catch{}
+}
+async function greenDemo(){
+ const token=++sourceToken;
+ const image=new Image();
+ image.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAB9CAIAAACXusnEAAAC5UlEQVR4nO3dzU4TURjH4WIwINQvQDCREBOIrtzoSjdeg2vSq5twGSbeghtl5UISF4KEyIekbLwDQ9505t8Zn2f/9jQtv5xpm8MsTKfTEZBzJ7g2IELIsxNCmAghTIQQJkIIEyGEiRDCRAhhIoQwEUKYCCFMhBAmQggTIYQttr1Ac33Q9hIwK5Pl/VHnFto71Cs/emrSbYptXY4qkP5qur18ayVCBdJ3TYcdzj5CBTIMTVcdzjhCBTIkTScd+okCwmYZoW2Q4Wna3wzthBAmQggTIYSJEMJECGEihDARQpgIYejnCW/p/Pi8MHX246wwtfLwXmHq8uyqMLW2vVZZ6/SystZOZa3zn78LU4vLdzt7v9ZKr+F4YzzqCTshhIkQwkQIYSKEMBFCmAghTIQQJkIIEyGEiRDCRAhhIoQwEUKYCCFMhBAmQggTIYTNy8n6k2/HhanDT4eFqb13e4WpX99PC1Orj1cLU18/filM7b7dLUxN/1TuEntxclGYOvp8VJh6/eFNYcrJeuC2XI5CmAghTIQQJkIIEyGEiRDCRAhhIoQwEUKYCCFMhBAmQggTIYSJEMJECGEihLB5OVm/9fJpYer+1oPC1M31TWHq2avtwtRV6U73L96/LEwtjZcKU6PKPwwYbe5tFqY2nm8UpsZPenP3+Ro7IYSJEMJECGEihDARQpgIIUyEECZCCBMhhIkQwkQIYSKEMBFCmAghTIQQJkIIEyGEzcvJ+pVHK51NdWn+n+H6znr6Kfzv7IQQJkIIEyGEiRDCRAhhIoQwEUKYCGFAEU6W92f4aDAPOvirthNC2IwjtBkyJJNOLu5mvxPqkGGYdPXxqpXLUR3Sd5MOv+Bo6zOhDumvSbdfMS5Mp9NWF2iuD1p9fOj75tF6hMC/+YkCwkQIYSKEMBFCmAghTIQQJkIIEyGEiRDCRAhhIoQwEUKYCCFMhBAmQggTIYSJEMJECGEihDARQpgIIUyEMMr6C7AhZCREPyunAAAAAElFTkSuQmCC';
+ try{await image.decode()}catch{if(token===sourceToken)toast('无法载入合成示例，请重试');return}
+ if(token!==sourceToken)return;
+ const can=cv(image.naturalWidth,image.naturalHeight);
+ can.getContext('2d').drawImage(image,0,0);
+ setDemoId('green');newImage(can,true);run()
+}
+on('anotherDemo',()=>{if(isDemo)demoId==='green'?useDemo():greenDemo()});
+on('shareDemo',()=>{
+ if(isDemo&&demoId)copyValue(demoURL+demoId,'已复制演示链接，只含公开示例网址','请复制公开示例链接')
+});
 updateUI();
+if(location.hash==='#green')greenDemo();
+else if(location.hash==='#demo')useDemo();
 
 </script></body></html>

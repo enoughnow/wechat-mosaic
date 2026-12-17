@@ -1,16 +1,18 @@
 # 微信马赛克文字识别与还原 · WeChat Mosaic
 
-**[在线分析微信截图 →](https://enoughnow.github.io/wechat-mosaic/)**　·　[离线 HTML](docs/index.html)　·　[安装 Codex Skill](#安装到-codex)　·　[命令行](#命令行)　·　[作者 enoughnow](https://github.com/enoughnow)
+**[一键看演示 →](https://enoughnow.github.io/wechat-mosaic/#green)**　·　[分析自己的截图](https://enoughnow.github.io/wechat-mosaic/)　·　[离线 HTML](docs/index.html)　·　[安装 Codex Skill](#安装到-codex)　·　[命令行](#命令行)
 
-微信聊天截图打了马赛克，还能看出哪些字？把截图拖进浏览器，框选一行中文，就能逐字查看候选和备选字。支持深色气泡、绿色气泡和红笔遮挡的单字。图片在本机处理，无需登录。
+微信截图打了马赛克，还能看出哪些字？点下面的图，在浏览器里跑一次真实比对。演示只用合成图片，无需登录或提供私人截图。
 
-<a href="https://enoughnow.github.io/wechat-mosaic/"><img src="docs/preview.png" alt="点击打开在线工具。合成微信截图的马赛克色块与候选文字「明天去公园」对照" width="620"></a>
+<a href="https://enoughnow.github.io/wechat-mosaic/#green"><img src="docs/preview.png" alt="点击运行合成示例，对比微信马赛克色块与候选文字「明天去公园」" width="620"></a>
+
+也可以试试[深色气泡](https://enoughnow.github.io/wechat-mosaic/#demo)，点一个字查看其他可能。如果这个实验对你有帮助，欢迎在本页右上角点 **Star** 收藏。分享给朋友时，演示页的「复制演示链接」只会复制公开样例网址。
 
 **候选不能证明原文。** 工具把候选文字重新打码，与截图逐格比对。多个字可能产生同样的色块，字形、网格起点和缩放也会影响结果。请只处理自己有权分析的图片。需要保护聊天内容时，建议裁掉敏感区域或用不透明色块完全覆盖，导出后再检查。
 
 ## 网页版
 
-1. 打开 [马赛克文字分析](https://enoughnow.github.io/wechat-mosaic/)，点「试用示例」即可体验。也可以选择、拖入或粘贴一张原尺寸截图。
+1. 打开 [马赛克文字分析](https://enoughnow.github.io/wechat-mosaic/)，选择、拖入或粘贴一张原尺寸截图。支持深色气泡、绿色气泡和红笔遮挡的单字，图片全程在本机处理。
 2. 选中一条消息，保留气泡左右边缘，点「开始分析」。检测出多个区域时可以点「全部分析」。
 3. 点候选中的字查看备选，核对后复制文字或保存对照图。对照图包含原始选区，分享前请检查。
 
