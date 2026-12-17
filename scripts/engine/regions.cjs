@@ -1,6 +1,6 @@
 'use strict';
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
-module.exports = function locate(raw, w, h, options) {
+function classicRegions(raw, w, h, options) {
   const bounds = (l, t, r, b) => {
     l = clamp(Math.round(l), 0, w - 1);
     t = clamp(Math.round(t), 0, h - 1);
@@ -211,4 +211,72 @@ module.exports = function locate(raw, w, h, options) {
   return hits.length
     ? hits
     : [{ ...whole(), kind: options.mode === 'auto' ? classify(whole()) : options.mode }];
+}
+
+// Resampling can leave several narrow detections on one outline. Use the
+// outline in original coordinates to reconcile them before starting OCR.
+function projectBubbles(raw, w, h, initial, measured, options) {
+  if (options.fontSize || options.block || options.blockY) return [];
+  const projected = [];
+  const resize = require('./resize.cjs');
+  for (const r of [...measured.slice(0, 25), ...initial]) {
+    if (r.kind === 'red' || projected.some((p) => overlap(p, r))) continue;
+    const z = resize(raw, w, h, r, options)[0];
+    if (!z) continue;
+    const { sx, sy, origin } = z;
+    const x = clamp(Math.round(origin[0] + z.margin * sx), 0, w - 1);
+    const y = clamp(Math.round(origin[1] + z.margin * sy), 0, h - 1);
+    const p = {
+      x,
+      y,
+      w: Math.min(w - x, Math.round((z.w - 2 * z.margin) * sx)),
+      h: Math.min(h - y, Math.round((z.h - 2 * z.margin) * sy)),
+      kind: z.rect.kind,
+      normalized: z,
+    };
+    if (projected.some((prev) => overlap(prev, p))) continue;
+    const alt = measured.find((m) => m.kind === p.kind && overlap(p, m));
+    if (alt) p.adaptiveBox = alt;
+    projected.push(p);
+  }
+  return projected;
+}
+function overlap(a, b) {
+  const iw = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const ih = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return iw > 0 && ih > 0 && iw * ih > 0.3 * Math.min(a.w * a.h, b.w * b.h);
+}
+
+// Keep the framing needed by the calibrated samplers. A measured bubble may
+// cover several fragments from the old detector. Resolve each overlap once.
+module.exports = function locate(raw, w, h, options) {
+  const initial = classicRegions(raw, w, h, options);
+  if (options.mode === 'red' || options.classicOnly) return initial;
+  const measured = require('./measure.cjs')(raw, w, h, options);
+  const scaled = projectBubbles(raw, w, h, initial, measured, options);
+  const keep = (r) => !scaled.some((p) => overlap(p, r));
+  if (!measured.length && !scaled.length) return initial;
+  const remaining = new Set(
+    initial.filter(
+      (r) =>
+        keep(r) &&
+        r.kind !== 'unknown' &&
+        (options.rect || r.w !== w || r.h !== h || r.kind === 'red'),
+    ),
+  );
+  const result = scaled;
+  for (const box of measured.filter(keep).slice(0, 25)) {
+    let existing;
+    for (const r of remaining) {
+      if (!overlap(r, box)) continue;
+      if (r.kind === 'red') {
+        existing = r;
+        break;
+      }
+      remaining.delete(r);
+      if (r.kind === box.kind && (!existing || r.w * r.h > existing.w * existing.h)) existing = r;
+    }
+    if (existing?.kind !== 'red') result.push(existing ? { ...existing, adaptiveBox: box } : box);
+  }
+  return [...result, ...remaining].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, 25);
 };

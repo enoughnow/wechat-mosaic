@@ -28,3 +28,7 @@ node_modules/
 !docs/preview.png
 !tests/dark_pair.png
 !tests/dark_shift.png
+!tests/adaptive_dark.png
+!tests/adaptive_green.png
+!tests/adaptive_scale.png
+!tests/adaptive_canvas.png

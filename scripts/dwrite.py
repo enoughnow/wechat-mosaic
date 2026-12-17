@@ -39,7 +39,7 @@ def _release(obj):
         _method(obj, 2)(obj)
 
 
-def _font_face(stack):
+def _font_face(stack, name=_FONT, weight=400):
     def own():
         obj = _PTR()
         stack.callback(_release, obj)
@@ -55,14 +55,14 @@ def _font_face(stack):
     _check(collect(factory, ct.byref(collection), 0), "GetSystemFontCollection")
     index, found = _UINT(), ct.c_int32()
     find = _method(collection, 5, ct.c_wchar_p, _PTR, _PTR)
-    _check(find(collection, _FONT, ct.byref(index), ct.byref(found)), "FindFamilyName")
+    _check(find(collection, name, ct.byref(index), ct.byref(found)), "FindFamilyName")
     if not found.value:
-        raise RuntimeError(f"Missing Windows font family: {_FONT}")
+        raise RuntimeError(f"Missing Windows font family: {name}")
     family_at = _method(collection, 4, _UINT, _PTR)
     _check(family_at(collection, index, ct.byref(family)), "GetFontFamily")
-    # Normal weight, stretch, style.
+    # Normal stretch and style.
     match = _method(family, 7, _UINT, _UINT, _UINT, _PTR)
-    _check(match(family, 400, 5, 0, ct.byref(font)), "GetFirstMatchingFont")
+    _check(match(family, weight, 5, 0, ct.byref(font)), "GetFirstMatchingFont")
     _check(_method(font, 13, _PTR)(font, ct.byref(face)), "CreateFontFace")
     return factory, face
 
@@ -76,31 +76,47 @@ def render(chars, size=21, x=4.5, y=23):
     if not (0 < size <= 32 and math.isfinite(x) and math.isfinite(y)
             and abs(x) <= 64 and abs(y) <= 64):
         raise ValueError("Invalid font size or origin for a 32 x 32 glyph")
+    return _texture(chars, size, x, y, 32, 32, _FONT, 400, 4, 2, False).translate(_LEVELS)
+
+
+def subpixels(chars, size, name, weight=400):
+    """Interleaved RGB coverage with a baseline at one em, for local profiles."""
+    if sys.platform != "win32" or not 10 <= size <= 42 or len(chars) > 6016:
+        raise ValueError("Invalid system profile")
+    height = size + (size + 2) // 3 + 2
+    # Natural symmetric filtering is a useful approximation for larger glyphs.
+    cutoff = {"Microsoft YaHei": 22, "SimSun": 18}.get(name, 21)
+    mode = 4 if size < cutoff else 5
+    fit = 1 if name == "Microsoft YaHei" and size >= cutoff else 2
+    return _texture(chars, size, 0, size, size, height, name, weight, mode, fit, True)
+
+
+def _texture(chars, size, x, y, width, height, name, weight, mode, fit, lcd):
+    stride = width * height * (3 if lcd else 1)
     n = len(chars)
     if not n:
         return b""
     with ExitStack() as stack:
-        factory, face = _font_face(stack)
+        factory, face = _font_face(stack, name, weight)
         points = (_UINT * n)(*map(ord, chars))
         glyphs = (ct.c_uint16 * n)()
         indices = _method(face, 11, _PTR, _UINT, _PTR)
         _check(indices(face, points, n, glyphs), "GetGlyphIndices")
-        rect = (ct.c_int32 * 4)(0, 0, 32, 32)
+        rect = (ct.c_int32 * 4)(0, 0, width, height)
         run = _GlyphRun(face, size, 1, glyphs, ct.pointer(_FLOAT(21)), None, 0, 0)
         analyze = _method(factory, 30, _PTR, _PTR, _UINT, _UINT, _UINT, _UINT,
                           _FLOAT, _FLOAT, _PTR)
-        pixels = (ct.c_ubyte * (1024 * n))()
+        pixels = (ct.c_ubyte * (stride * n))()
         for i in range(n):
             run.indices = ct.cast(ct.byref(glyphs, 2 * i), ct.POINTER(ct.c_uint16))
             analysis = _PTR()
-            # IDWriteFactory2: natural rendering and measurement, grid-fit on,
-            # grayscale antialiasing. Each call draws exactly one glyph.
-            _check(analyze(factory, ct.byref(run), None, 4, 0, 2, 1, x, y,
+            # IDWriteFactory2. The texture type must agree with the buffer stride.
+            _check(analyze(factory, ct.byref(run), None, mode, 0, fit, int(not lcd), x, y,
                            ct.byref(analysis)), "CreateGlyphRunAnalysis")
             try:
                 texture = _method(analysis, 4, _UINT, _PTR, _PTR, _UINT)
-                _check(texture(analysis, 0, rect, ct.byref(pixels, 1024 * i), 1024),
+                _check(texture(analysis, int(lcd), rect, ct.byref(pixels, stride * i), stride),
                        "CreateAlphaTexture")
             finally:
                 _release(analysis)
-    return bytes(pixels).translate(_LEVELS)
+    return bytes(pixels)

@@ -1,6 +1,6 @@
 'use strict';
 // The launcher sends a JSON line and exactly one unscaled RGBA raster on stdin.
-// No files are created. Font processes only receive a profile name and optional font path.
+// Font subprocesses receive rendering settings, never the input image.
 const fs = require('node:fs');
 const path = require('node:path');
 const { gunzipSync } = require('node:zlib');
@@ -59,7 +59,152 @@ function makeDictionary(options) {
   return { dict, used };
 }
 
+const solveAdaptive = require('./adaptive.cjs');
+function makeProfiles(options) {
+  const cache = new Map();
+  let bytes = 0;
+  return function render(size, count, face, kind) {
+    const key = [size, count, face, kind].join('/');
+    if (cache.has(key)) return cache.get(key);
+    const command = [
+      '-B',
+      '-X',
+      'utf8',
+      path.join(base, 'profiles.py'),
+      String(size),
+      String(count),
+      face,
+      options.font || '',
+      kind,
+    ];
+    const result = spawnSync(process.argv[2], command, {
+      timeout: 26000,
+      windowsHide: true,
+      maxBuffer: 56 * 1024 * 1024,
+    });
+    if (result.status !== 0 || !result.stdout?.length)
+      throw Error('无法生成自适应字形，请检查 Pillow 和本机中文字体。');
+    const end = result.stdout.indexOf(10);
+    const names = JSON.parse(result.stdout.subarray(0, end).toString('utf8'));
+    const length = count * size * (size + Math.ceil(size / 3) + 2);
+    if (result.stdout.length !== end + 1 + length * names.length)
+      throw Error('本机字形尺寸不匹配。');
+    const items = names.map(([key, label], i) => ({
+      key,
+      label,
+      data: result.stdout.subarray(end + 1 + i * length, end + 1 + (i + 1) * length),
+    }));
+    if (bytes + result.stdout.length > 48 * 1024 * 1024) {
+      cache.clear();
+      bytes = 0;
+    }
+    bytes += result.stdout.length;
+    cache.set(key, items);
+    return items;
+  };
+}
+
 function match(image, rect, options, lib) {
+  const q = rect.adaptiveBox || (rect.gridFit ? rect : null);
+  const g = q?.gridFit;
+  const mode = rect.kind;
+  const f = options.fontSize;
+  const oldLight = mode === 'light' && rect.measured && (!f || [12, 13, 14].includes(f));
+  if (mode === 'red') return classicMatch(image, rect, options, lib);
+  const native =
+    !g ||
+    !g.bubble ||
+    (mode === 'light'
+      ? Math.abs(q.h - 36) <= 2
+      : [[9, 36], [13.5, 54], ...(mode === 'green' ? [[18, 86]] : [])].some(
+          ([b, height]) =>
+            Math.abs(g.bw - b) < 0.51 && Math.abs(g.bh - b) < 0.51 && Math.abs(q.h - height) <= 2,
+        ));
+  const oldSize = !f || (mode === 'light' ? oldLight : [14, 21].includes(f));
+  let prior, failure;
+  if (!rect.normalized && native && oldSize && (mode !== 'light' || oldLight)) {
+    try {
+      prior = classicMatch(image, rect, options, lib);
+      if (prior.text && (!f || f === prior.fontSize) && (mode !== 'green' || prior.error <= 1.5))
+        return describe(prior, options);
+      if (prior.text) prior = null;
+    } catch (e) {
+      failure = e;
+    }
+  }
+  // A rescaled WeChat capture can retain a calibrated sampling kernel. Only
+  // try a projection when both the outline and the cell pitches support it.
+  if (rect.normalized) {
+    let projected;
+    try {
+      projected = matchProjected(rect, options, lib);
+    } catch (e) {
+      failure = e;
+    }
+    if (projected) return describe(projected, options);
+  }
+  if (g) {
+    const attempt = solveAdaptive(q, options, lib.dict, lib.render, lib.progress);
+    if (attempt?.text) return attempt;
+    if (prior?.grid && native) return { ...prior, ...(attempt ? { tried: attempt.tried } : {}) };
+    if (attempt) return attempt;
+    return {
+      box: [q.x, q.y, q.w, q.h],
+      mode,
+      ink: g.ink,
+      background: g.bg,
+      grid: { cols: g.cols, rows: g.rows, block: g.bw, blockY: g.bh, origin: [g.xg, g.yg] },
+      status: 'unmatched',
+      text: null,
+      note: '已测量网格。有效色块、可用中文字体或排版依据不足，无法区分候选。',
+    };
+  }
+  if (prior) return prior;
+  if (failure) throw failure;
+  return {
+    box: [rect.x, rect.y, rect.w, rect.h],
+    mode,
+    status: 'unmatched',
+    text: null,
+    note: '没有测到稳定网格。请保留气泡轮廓，按一行框选。',
+  };
+}
+
+function describe(item, opts) {
+  // These are template assumptions, not an identification of the OS font.
+  if (!item.fontFamily && item.model?.includes('DirectWrite'))
+    item.fontFamily = 'Microsoft YaHei UI';
+  if (!item.fontFamily && item.model?.includes('Pillow') && opts.font) item.fontFamily = '指定字体';
+  if (!item.fontFamily && item.model?.includes('pooled')) item.fontFamily = '苹方统计模板';
+  return item;
+}
+
+function matchProjected(rect, options, lib) {
+  const z = rect.normalized,
+    mode = rect.kind;
+  const probe = { mode, classicOnly: true, count: options.count };
+  const nativeBox = locate(z.rgba, z.w, z.h, probe)[0];
+  if (!nativeBox || nativeBox.kind !== mode) return null;
+  const found = classicMatch(z, nativeBox, { ...options, rect: null }, lib);
+  if (!found.text || found.error > (found.metric === 'green_mae' ? 1.55 : 0.66)) return null;
+  const { grid } = found,
+    { sx, sy, origin } = z;
+  found.sourceBlock = [grid.block, grid.blockY || grid.block];
+  grid.block = clampError(grid.block * sx);
+  grid.blockY = clampError(found.sourceBlock[1] * sy);
+  if (grid.origin)
+    grid.origin = grid.origin.map((v, i) => clampError(origin[i] + v * (i ? sy : sx)));
+  if (grid.offset) grid.offset = grid.offset.map((v, i) => clampError(v * (i ? sy : sx)));
+  return {
+    ...found,
+    box: [rect.x, rect.y, rect.w, rect.h],
+    scale: clampError(z.scale),
+    model: [...found.model, 'resampled'],
+    note: '已按气泡和格距估计二次缩放。' + found.note,
+  };
+}
+
+function classicMatch(image, rect, options, lib) {
   const { dict, used } = lib;
   const mode = rect.kind;
   const settings = { ...image, rect, mode, count: options.count, block: options.block, font: 0 };
@@ -137,9 +282,9 @@ function match(image, rect, options, lib) {
   }
   if (mode === 'unknown') return skip('未定位到支持的单行气泡或红笔色块。');
   if (mode === 'dark' && settings.block && ![9, 13.5].includes(settings.block))
-    return skip('深色模型支持 9 或 13.5 像素网格。');
+    return skip('指定的格距与深色预设不符，也未检测到可供自适应比对的网格。');
   if (green && settings.block && ![9, 13.5, 18].includes(settings.block))
-    return skip('绿色模型支持 9、13.5 或 18 像素网格。');
+    return skip('指定的格距与绿色预设不符，也未检测到可供自适应比对的网格。');
   let result,
     pooled = false;
   used.clear();
@@ -236,6 +381,7 @@ function main() {
     throw Error('图片数据长度错误。');
   const boxes = locate(rgba, w, h, opts),
     lib = makeDictionary(opts);
+  lib.render = makeProfiles(opts);
   const image = { w, h, rgba };
   const rows = boxes.map((r, i) => {
     try {

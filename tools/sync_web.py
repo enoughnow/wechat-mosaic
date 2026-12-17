@@ -17,6 +17,8 @@ def embed(name, symbol):
     text = (ENGINE / (name + '.cjs')).read_text('utf8').strip()
     text = text.replace("require('./latin.cjs')", "latinTerms")
     text = text.replace("require('./light.cjs')", "lightRegions")
+    text = text.replace("require('./resize.cjs')", "normalizeScale")
+    text = text.replace("require('./measure.cjs')", "measure")
     if 'require(' in text or '</script' in text.lower():
         raise ValueError(f"Unsupported dependency in {name}")
     return f"const {symbol} = (() => {{\nconst module = {{}};\n{text}\nreturn module.exports;\n}})();"
@@ -37,13 +39,14 @@ def sync(html, data):
         if not data[key]:
             raise ValueError(f"Missing profile {key}")
     dictionary = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<',r'\u003c')
-    regions = '\n'.join([embed('light','lightRegions'),embed('regions','locate')])
+    regions = '\n'.join([embed('light','lightRegions'),embed('measure','measure'), embed('resize','normalizeScale'), embed('regions','locate')])
     runner = (ENGINE / 'run.cjs').read_text('utf8')
     # Share the CLI's matching and confidence policy. Skip all platform I/O.
     matching = runner[runner.index('function match('):runner.index('function main()')].strip()
     if 'require(' in matching or 'process.' in matching or '</script' in matching.lower():
         raise ValueError("Unexpected dependencies in match()")
-    worker = '\n'.join([embed('latin','latinTerms'), embed('dark','fitDark'),
+    worker = '\n'.join([regions, embed('adaptive','solveAdaptive'),
+                        embed('latin','latinTerms'), embed('dark','fitDark'),
                         embed('green','fitGreen'), embed('red','fitRed'),
                         'const clampError = v => Math.round(v*1000)/1000;', matching,
                         'const dict='+dictionary+';'])

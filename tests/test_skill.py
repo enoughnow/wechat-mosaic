@@ -47,6 +47,58 @@ def run(*args, code=0):
 
 
 class RecognitionTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows local fonts")
+    def test_adaptive_fonts_and_tiles(self):
+        names = ["adaptive_dark", "adaptive_green", "adaptive_scale", "adaptive_canvas"]
+        results = run(*(ROOT / "tests" / (name + ".png") for name in names))
+        for result, text, font, size, grid, factor in zip(
+            results, ["今天下班早", "周末天气不错", "牛奶买了吗", "一起回家"],
+            ["微软雅黑", "黑体", "微软雅黑", "楷体"], [17, 18, 16, 20],
+            [(7, 7), (7, 6), (7.5, 7.5), (8, 7)], [1, 1, 1.25, 1]
+        ):
+            row, = result["rows"]
+            self.assertEqual(row["text"], text)
+            self.assertIn("adaptive", row["model"])
+            self.assertEqual((row["fontFamily"], row["fontSize"]), (font, size))
+            self.assertEqual((row["grid"]["block"], row["grid"]["blockY"]), grid)
+            self.assertAlmostEqual(row["scale"], factor, delta=0.02)
+            self.assertGreater(row["tried"]["fonts"], 1)
+            self.assertIn(size, row["tried"]["sizes"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows local fonts")
+    def test_override(self):
+        sample = ROOT / "tests/adaptive_dark.png"
+        item = run("--mode", "dark", "--font-size", "17", "--block", "7",
+                   "--block-y", "7", sample)[0]["rows"][0]
+        self.assertEqual(item["text"], "今天下班早")
+        self.assertEqual(item["tried"]["sizes"], [17])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_projection_without_duplicate_boxes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            filenames = []
+            for source, ratio, kernel in [
+                ("dark_pair", 2, Image.Resampling.LANCZOS),
+                ("mix_app", 1.25, Image.Resampling.BICUBIC),
+                ("light", 0.75, Image.Resampling.BILINEAR),
+            ]:
+                dest = Path(folder) / (source + ".png")
+                with Image.open(ROOT / "tests" / dest.name) as img:
+                    img.resize(tuple(round(k * ratio) for k in img.size), kernel).save(dest)
+                filenames.append(dest)
+            for out, texts, scale in zip(run(*filenames), [
+                ["今晚一起去看电影吗", "下班了吗"], ["这是app吗"], ["你好", "我们去吃饭"]
+            ], [2, 1.25, .75]):
+                self.assertEqual([r["text"] for r in out["rows"]], texts)
+                for r in out["rows"]:
+                    self.assertIn("resampled", r["model"])
+                    self.assertAlmostEqual(r["scale"], scale, delta=0.02)
+                    self.assertAlmostEqual(r["grid"]["block"], scale * r["sourceBlock"][0], delta=.15)
+                    x, y, width, height = r["box"]
+                    a, b = r["grid"]["origin"]
+                    self.assertTrue(x <= a <= x + width and y <= b <= y + height)
+
+
     def test_two_inputs(self):
         with tempfile.TemporaryDirectory() as folder:
             one = Path(folder) / "绿色 测试.png"
