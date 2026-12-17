@@ -8,11 +8,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts/recognize.py"
 DARK = ROOT / "tests/sample.png"
+LIGHT = ROOT / "tests/light.png"
 
 
 def make_green(path):
@@ -95,6 +96,78 @@ class RecognitionTests(unittest.TestCase):
             rows = run(filename)[0]["rows"]
             self.assertEqual([row["text"] for row in rows], ["明天去公园"] * 2)
             self.assertLess(rows[0]["box"][1], rows[1]["box"][1])
+
+    def test_light_single_row_retains_measurements(self):
+        # Four isolated cells cannot constrain two glyphs. This path must
+        # return the measured ink without requiring any installed font.
+        image = Image.new("RGB", (80, 50), (238, 238, 240))
+        draw = ImageDraw.Draw(image)
+        ink = [31, 55, 78, 42]
+        for col, value in enumerate(ink):
+            x = 15 + 9*col
+            draw.rectangle((x, 17, x+8, 25), fill=(238-value, 238-value, 240-value))
+        with tempfile.TemporaryDirectory() as folder:
+            filename = Path(folder) / "strip.png"
+            image.save(filename)
+            row = run("--mode", "light", filename)[0]["rows"][0]
+        self.assertEqual(row["status"], "unmatched")
+        self.assertIsNone(row["text"])
+        self.assertEqual(row["grid"]["rows"], 1)
+        self.assertEqual(row["ink"], [ink])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_light_bubbles_and_negative(self):
+        with tempfile.TemporaryDirectory() as folder:
+            filename = Path(folder) / "negative.png"
+            with Image.open(LIGHT) as source:
+                ImageOps.invert(source.convert("RGB")).save(filename)
+            before = filename.read_bytes()
+            normal, negative = run(LIGHT, filename)
+            self.assertEqual(filename.read_bytes(), before)
+        self.assertNotIn("inputInverted", normal)
+        self.assertTrue(negative["inputInverted"])
+        rows = normal["rows"]
+        self.assertEqual(rows, negative["rows"])
+        self.assertEqual([r["mode"] for r in rows], ["light", "light"])
+        self.assertEqual([r["text"] for r in rows], ["你好", "我们去吃饭"])
+        self.assertEqual([r["status"] for r in rows], ["review", "close"])
+        self.assertEqual(rows[0]["masked"], "□好")
+        self.assertEqual(rows[0]["uncertain"][0]["position"], 1)
+        self.assertEqual(rows[0]["grid"]["origin"], [33, 17])
+        self.assertEqual(rows[0]["ink"][0], [2, 2, 7, 5])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_tight_light_selection_includes_faint_edges(self):
+        # Selecting only the middle row should retain both outer rows.
+        row, = run("--mode", "light", "--rect", "33,26,36,9", LIGHT)[0]["rows"]
+        self.assertEqual(row["text"], "你好")
+        self.assertEqual(row["grid"]["rows"], 3)
+        self.assertEqual(row["ink"][-1], [7, 14, 22, 2])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_rectangular_grid(self):
+        image = ROOT / "tests/rect.png"
+        for flags in ([], ["--mode", "light", "--block", "9", "--block-y", "8"]):
+            with self.subTest(flags=flags):
+                row, = run(*flags, image)[0]["rows"]
+                self.assertEqual(row["text"], "今天下雨")
+                self.assertEqual(row["grid"]["block"], 9)
+                self.assertEqual(row["grid"]["blockY"], 8)
+                self.assertEqual(row["status"], "review")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_mixed_terms(self):
+        first, second = run(ROOT / "tests/mix_app.png", ROOT / "tests/mix_code.png")
+        for item, text, word in ((first, "这是app吗", "app"), (second, "今天写code了", "code")):
+            row, = item["rows"]
+            self.assertEqual(row["mode"], "light")
+            self.assertEqual(row["text"], text)
+            self.assertEqual(row["latinTerms"], [word])
+            self.assertEqual(row["status"], "review")
+            self.assertIn(word, row["charOptions"])
+        # Each Latin span counts as a single position in the uncertainty list.
+        self.assertEqual(first["rows"][0]["masked"], "这是app□")
+        self.assertEqual(first["rows"][0]["uncertain"][0]["position"], 4)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
     def test_red_pen_keeps_uncertainty(self):

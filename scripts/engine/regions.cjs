@@ -4,7 +4,12 @@ module.exports = function locate(raw, w, h, options) {
   const bounds = (l, t, r, b) => {
     l = clamp(Math.round(l), 0, w - 1);
     t = clamp(Math.round(t), 0, h - 1);
-    return { x: l, y: t, w: clamp(Math.round(r) - l, 1, w - l), h: clamp(Math.round(b) - t, 1, h - t) };
+    return {
+      x: l,
+      y: t,
+      w: clamp(Math.round(r) - l, 1, w - l),
+      h: clamp(Math.round(b) - t, 1, h - t),
+    };
   };
   const whole = () => ({ x: 0, y: 0, w, h });
   function classify(r) {
@@ -183,9 +188,26 @@ module.exports = function locate(raw, w, h, options) {
   let rect = options.rect;
   if (rect) {
     if (rect.x + rect.w > w || rect.y + rect.h > h) throw new Error('选区超出截图范围');
+  }
+  const lights = ['auto', 'light'].includes(options.mode)
+    ? require('./light.cjs')(raw, w, h, options)
+    : [];
+  if (rect) {
+    if (lights.length) return lights;
     return [{ ...rect, kind: options.mode === 'auto' ? classify(rect) : options.mode }];
   }
   const hits = detect().filter((r) => options.mode === 'auto' || r.kind === options.mode);
+  if (lights.length) {
+    const rest = hits.filter(
+      (a) =>
+        !lights.some((b) => {
+          const x = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const y = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          return x > 0 && y > 0 && x * y > 0.25 * Math.min(a.w * a.h, b.w * b.h);
+        }),
+    );
+    return [...lights, ...rest].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, 25);
+  }
   return hits.length
     ? hits
     : [{ ...whole(), kind: options.mode === 'auto' ? classify(whole()) : options.mode }];

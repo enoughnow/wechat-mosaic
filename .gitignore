@@ -21,4 +21,8 @@ node_modules/
 *.dll
 *.exe
 !tests/green.png
+!tests/light.png
+!tests/rect.png
+!tests/mix_app.png
+!tests/mix_code.png
 !docs/preview.png

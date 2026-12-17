@@ -19,6 +19,7 @@ function solveDark(data, dict, progress) {
       ? r >= 20 && r < 244 && g > r + 4 && Math.abs(r - b) < 13
       : r >= 34 && r < 238 && Math.abs(r - g) < 6 && Math.abs(r - b) < 9;
   }
+  if (data.mode === 'light') return lightFit(data, dict, report);
   const X0 = clip(Math.round(rect.x), 0, W - 1),
     X1 = clip(Math.round(rect.x + rect.w), 1, W),
     Y0 = clip(Math.round(rect.y), 0, H - 1),
@@ -232,25 +233,193 @@ function solveDark(data, dict, progress) {
       }
       if (best <= 0 || damaged) continue;
       for (let ch = 0; ch < C; ch++) {
-        const value = green ? [242, 157, 159][ch] - img[j + [1, 0, 2][ch]] : img[j + 2 * ch] - 47 - ch;
+        const value = green
+          ? [242, 157, 159][ch] - img[j + [1, 0, 2][ch]]
+          : img[j + 2 * ch] - 47 - ch;
         valid[i + ch] = 1;
         obs[i + ch] = Math.max(value, 0);
         good++;
       }
     }
   if (good < Math.max(2, size * 0.45)) return bad;
-  const prior = Float32Array.from({ length: N }, (_, k) => Math.log(1300000 / ((freq[k] || 0) + 150)));
+  return fit(data, dict, report, {
+    green,
+    small,
+    f,
+    step,
+    B,
+    base,
+    raw,
+    gw,
+    gh,
+    N,
+    n,
+    start,
+    xg,
+    yg,
+    cols,
+    rows,
+    levels,
+    C,
+    K,
+    size,
+    obs,
+    valid,
+    good,
+    L,
+    R,
+  });
+}
+
+function lightFit(data, dict, report) {
+  const {
+    bg,
+    bb,
+    ink,
+    blueInk,
+    xg,
+    yg,
+    cols,
+    rows,
+    bw: B,
+    bh,
+    base,
+    count: n,
+    start,
+    f,
+  } = data.rect.measured;
+  const gamma = data.gamma || 1.45;
+  const levels = [bg, bb].map((v, c) =>
+    Array.from(
+      { length: 9 },
+      (_, i) => v - (v ** gamma + (((25 + c) ** gamma - v ** gamma) * i) / 8) ** (1 / gamma),
+    ),
+  );
+  const C = 2,
+    K = rows * C,
+    size = cols * K;
+  const obs = new Float64Array(size),
+    valid = new Uint8Array(size);
+  let good = 0;
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      if (ink[r][c] === null) continue;
+      const j = c * K + r * C;
+      obs[j] = ink[r][c];
+      obs[j + 1] = blueInk[r][c];
+      valid[j] = valid[j + 1] = 1;
+      good += 2;
+    }
+  const raw = dict['raw' + f],
+    N = Math.min(dict.chars.length, Math.floor(raw.length / 256));
+  const result = fit(data, dict, report, {
+    green: false,
+    light: true,
+    small: true,
+    f,
+    step: 1,
+    B,
+    bh,
+    base,
+    raw,
+    gw: 16,
+    gh: 16,
+    N,
+    n,
+    start,
+    xg,
+    yg,
+    cols,
+    rows,
+    levels,
+    C,
+    K,
+    size,
+    obs,
+    valid,
+    good,
+    L: data.rect.x,
+    R: data.rect.x + data.rect.w,
+  });
+  // A different blending curve is sometimes enough to reverse two close
+  // glyphs. Retain a disagreement even when the new rendering improves.
+  if (
+    !data.gamma &&
+    n <= 8 &&
+    result.error > 0.36 &&
+    result.error < 0.9 &&
+    !result.detail.terms.length
+  ) {
+    const other = lightFit({ ...data, gamma: 1.41, canMix: false }, dict, report);
+    if (other?.text) {
+      const [best, next] = other.error < result.error ? [other, result] : [result, other];
+      if (best.text !== next.text && next.error < best.error + 0.32) best.detail.other = next.text;
+      return best;
+    }
+  }
+  return result;
+}
+
+// All colour profiles solve the same sparse adjacent-column fitting problem.
+// Integer light grids integrate the actual width and height independently.
+function fit(
+  data,
+  dict,
+  report,
+  {
+    green,
+    light = false,
+    small,
+    f,
+    step,
+    B,
+    bh = B,
+    base,
+    raw,
+    gw,
+    gh,
+    N,
+    n,
+    start,
+    xg,
+    yg,
+    cols,
+    rows,
+    levels,
+    C,
+    K,
+    size,
+    obs,
+    valid,
+    good,
+    L,
+    R,
+  },
+) {
+  const { chars, freq } = dict;
+  const bad = { message: '有效色块与字形范围没有对齐。' };
+  const clip = (v, a, b) => Math.min(b, Math.max(a, v)),
+    sq = (x) => x * x;
+  const nx = light ? B : 9,
+    ny = light ? bh : 9,
+    area = nx * ny,
+    subtract = green || light;
+  const prior = Float32Array.from({ length: N }, (_, k) =>
+    Math.log(1300000 / ((freq[k] || 0) + 150)),
+  );
   const shiftX = xg - start,
     shiftY = yg - base + (small ? 13 : 20);
-  const layout = (offset = 0, width = gw) =>
-    Array.from({ length: n }, (_, i) => {
+  const layout = (offset = 0, width = gw, nSlots = n) =>
+    Array.from({ length: nSlots }, (_, i) => {
       const list = [];
       for (let c = 0; c < cols; c++) {
         const xs = [];
         const ix = shiftX + c * B - i * f + offset;
-        for (let t = 0; t <= 9; t++) {
+        for (let t = 0; t <= nx; t++) {
           const x = Math.floor(ix + t * step);
-          xs.push(x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < n || x < gw - 1) ? x : -1);
+          xs.push(
+            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || x < width - 1) ? x : -1,
+          );
         }
         if (xs.some((x) => x >= 0)) list.push({ c, xs });
       }
@@ -260,22 +429,22 @@ function solveDark(data, dict, progress) {
   if (gx.some((g) => !g.len)) return bad;
   // A glyph projects only onto neighbouring columns. Store the four bilinear
   // coefficients per covered colour sample to reuse for many grid phases.
-  function basis(dy, gx = layout(), raw = dict.raw, N = prior.length, digit = false) {
-    const Y = new Float32Array(N * gw * K * 2);
+  function basis(dy, gx = layout(), raw = dict.raw, N = prior.length, digit = false, width = gw) {
+    const Y = new Float32Array(N * width * K * 2);
     for (let r = 0; r < rows; r++) {
-      const yy = Array.from({ length: 10 }, (_, j) => Math.floor(shiftY + dy + B * r + step * j)).map(
-        (y) => (y < 0 || y >= gh ? -1 : y * gw),
-      );
+      const yy = Array.from({ length: ny + 1 }, (_, j) =>
+        Math.floor(shiftY + dy + bh * r + step * j),
+      ).map((y) => (y < 0 || y >= gh ? -1 : y * width));
       for (let ch = 0; ch < C; ch++) {
         const lut = levels[ch];
         for (let a = 0; a < N; a++) {
-          const base = a * gw * gh;
-          for (let x = 0; x < gw; x++) {
+          const base = a * width * gh;
+          for (let x = 0; x < width; x++) {
             let sum = 0;
-            for (let j = 1; j < 9; j++) if (yy[j] >= 0) sum += lut[raw[base + yy[j] + x]];
-            const ix = ((a * gw + x) * K + r * C + ch) * 2;
+            for (let j = 1; j < ny; j++) if (yy[j] >= 0) sum += lut[raw[base + yy[j] + x]];
+            const ix = ((a * width + x) * K + r * C + ch) * 2;
             Y[ix] = sum + (yy[0] < 0 ? 0 : lut[raw[base + yy[0] + x]]);
-            Y[ix + 1] = sum + (yy[9] < 0 ? 0 : lut[raw[base + yy[9] + x]]);
+            Y[ix + 1] = sum + (yy[ny] < 0 ? 0 : lut[raw[base + yy[ny] + x]]);
           }
         }
       }
@@ -289,14 +458,14 @@ function solveDark(data, dict, progress) {
         for (let j = 0; j < list.length; j++) {
           const xx = list[j].xs,
             mid = xx
-              .slice(1, 9)
+              .slice(1, nx)
               .filter((x) => x >= 0)
               .map((x) => x * K * 2),
             s = xx[0] * K * 2,
-            e = xx[9] * K * 2;
+            e = xx[nx] * K * 2;
           for (let a = 0; a < N; a++)
             for (let k = 0; k < K; k++) {
-              const p = (a * gw * K + k) * 2;
+              const p = (a * width * K + k) * 2;
               let t = 0,
                 u = 0;
               for (let b = 0; b < mid.length; b++) {
@@ -308,10 +477,10 @@ function solveDark(data, dict, progress) {
                 m = t + (e < 0 ? 0 : Y[p + e]),
                 q = u + (e < 0 ? 0 : Y[p + e + 1]);
               const b = (a * len + j * K + k) * 4;
-              A[b] = v / 81;
-              A[b + 1] = (m - v) / 81;
-              A[b + 2] = (w - v) / 81;
-              A[b + 3] = (q - m - w + v) / 81;
+              A[b] = v / area;
+              A[b + 1] = (m - v) / area;
+              A[b + 2] = (w - v) / area;
+              A[b + 3] = (q - m - w + v) / area;
             }
         }
         cache.set(key, A);
@@ -325,8 +494,9 @@ function solveDark(data, dict, progress) {
     const [x, y, sx, sy, z] = p,
       target = new Float32Array(size),
       maximum = new Float32Array(size);
-    for (let k = 0; k < size; k++) if (valid[k]) target[k] = Math.max(0, obs[k] + (green ? -z : z));
-    for (const { A, Q, len, lo, digit } of V) {
+    for (let k = 0; k < size; k++)
+      if (valid[k]) target[k] = Math.max(0, obs[k] + (subtract ? -z : z));
+    for (const { A, Q, len, lo, digit, word } of V) {
       for (let k = 0; k < len; k++) {
         const j = lo + k,
           c = Math.floor(j / K),
@@ -335,7 +505,7 @@ function solveDark(data, dict, progress) {
           b = y + r * sy;
         if (!valid[j]) continue;
         let mx = 0;
-        for (let h = k; h < (digit ? 10 : m) * len; h += len) {
+        for (let h = k; h < (word ? 1 : digit ? 10 : m) * len; h += len) {
           const i = 4 * h;
           const v = A[i] + a * A[i + 1] + b * A[i + 2] + a * b * A[i + 3];
           Q[h] = v;
@@ -347,6 +517,7 @@ function solveDark(data, dict, progress) {
     return { target, maximum };
   }
   function solve(V, p, maxCount, beam, alpha) {
+    const n = V.length;
     const { target, maximum } = project(V, p, maxCount);
     let m = maxCount;
     let cost = new Float64Array(m),
@@ -355,7 +526,7 @@ function solveDark(data, dict, progress) {
     for (let i = 0; i < n; i++) {
       const { Q, len, lo, hi } = V[i],
         prev = V[i - 1];
-      m = V[i].digit ? 10 : maxCount;
+      m = V[i].word ? 1 : V[i].digit ? 10 : maxCount;
       const left = i ? Math.max(0, prev.hi - lo) : 0,
         own = i + 1 < n ? Math.min(len, V[i + 1].lo - lo) : len;
       const values = new Float64Array(m),
@@ -369,7 +540,7 @@ function solveDark(data, dict, progress) {
             active[k * left + j] = prev.Q[ids[k] * prev.len + lo - prev.lo + j] - target[lo + j];
       for (let a = 0; a < m; a++) {
         const q0 = a * len;
-        let cur = V[i].digit ? 0 : prior[a] * alpha;
+        let cur = V[i].word || V[i].digit ? 0 : prior[a] * alpha;
         for (let b = left; b < own; b++) cur += sq(Q[q0 + b] - target[lo + b]);
         if (i) {
           let best = Infinity,
@@ -424,15 +595,18 @@ function solveDark(data, dict, progress) {
     return path;
   }
   function refine(V, path, initial) {
+    const n = V.length;
     const M = new Float64Array(size * 4);
     for (let i = 0; i < n; i++) {
       const { lo, len, A } = V[i];
       for (let j = 0; j < len * 4; j++) M[4 * lo + j] += A[4 * len * path[i] + j];
     }
     const p = initial.slice(),
-      anchor = small
-        ? [0.81, initial[1], 0.009, -0.02, 0.44]
-        : [0.395, initial[1], -0.0035, -0.021, 0.48],
+      anchor = light
+        ? [0.64, initial[1], 0.008, -0.012, 0.48]
+        : small
+          ? [0.81, initial[1], 0.009, -0.02, 0.44]
+          : [0.395, initial[1], -0.0035, -0.021, 0.48],
       reg = [25, 2, 4000, 300, 8];
     const low = [-0.18, -0.14, -0.018, -0.1, 0.23],
       high = [1.2, 1.16, 0.018, 0.1, 0.72];
@@ -447,14 +621,19 @@ function solveDark(data, dict, progress) {
             x = p[0] + c * p[2],
             y = p[1] + r * p[3];
           const d =
-            M[q] + x * M[q + 1] + y * M[q + 2] + x * y * M[q + 3] + (green ? p[4] : -p[4]) - obs[k];
+            M[q] +
+            x * M[q + 1] +
+            y * M[q + 2] +
+            x * y * M[q + 3] +
+            (subtract ? p[4] : -p[4]) -
+            obs[k];
           if (obs[k] === 0 && d < 0) continue;
           sse += d * d;
           abs += Math.abs(d);
           if (grad) {
             const a = M[q + 1] + y * M[q + 3],
               b = M[q + 2] + x * M[q + 3],
-              jac = [a, b, c * a, r * b, green ? 1 : -1];
+              jac = [a, b, c * a, r * b, subtract ? 1 : -1];
             for (let i = 0; i < 5; i++) {
               for (let j = 0; j < 5; j++) grad[i][j] += jac[i] * jac[j];
               grad[i][5] -= d * jac[i];
@@ -464,7 +643,9 @@ function solveDark(data, dict, progress) {
       return {
         p: p.slice(),
         path,
-        score: sse + 0.06 * path.reduce((acc, a) => acc + prior[a], 0),
+        score:
+          sse +
+          (light ? 0.22 : 0.06) * path.reduce((acc, a, i) => acc + (V[i].word ? 0 : prior[a]), 0),
         error: abs / good,
       };
     }
@@ -491,8 +672,18 @@ function solveDark(data, dict, progress) {
     const V = basis(-d * step, gx, raw, N),
       shortlist = [];
     for (const y of [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95]) {
-      const p = small ? [0.78, y, 0.012, -0.024, 0.41] : [0.395, y, -0.0034, -0.025, 0.48];
-      const path = solve(V, p, Math.min(N, 1900), 30, 0.13);
+      const p = light
+        ? [0.64, y, 0.008, -0.012, 0.47]
+        : small
+          ? [0.78, y, 0.012, -0.024, 0.41]
+          : [0.395, y, -0.0034, -0.025, 0.48];
+      const path = solve(
+        V,
+        p,
+        Math.min(N, light ? 2600 : 1900),
+        light ? 90 : 30,
+        light ? 0.22 : 0.13,
+      );
       shortlist.push(refine(V, path, p));
     }
     report(0.25 + 0.35 * d, '比对常用字和相邻色块');
@@ -510,6 +701,115 @@ function solveDark(data, dict, progress) {
   }
 
   variants.sort((a, b) => a.score - b.score);
+
+  function mixedSearch() {
+    const choices = require('./latin.cjs')(dict.latin, R - L - 24, data.terms || [], f, B);
+    if (!choices.length) return;
+    // Bound the expense by ranking terms using cells fully covered by the
+    // Latin span. Partial cells may contain ink from either neighbour.
+    let tests = [];
+    for (const term of choices) {
+      const { raw: letters, word, count, width, shift } = term;
+      const g = layout(0, width, count + 1);
+      for (let d = 0; d < 2; d++) {
+        const pieces = basis(-d, g, letters, 1, false, width);
+        for (let pos = 0; pos <= count; pos++) {
+          const piece = pieces[pos];
+          if (!piece.len) continue;
+          piece.word = word;
+          let best = Infinity,
+            initial;
+          for (const y of [0.015, 0.23, 0.48, 0.75, 0.98]) {
+            const p = [0.63, y, 0.007, -0.011, 0.49];
+            let score = 0,
+              num = 0;
+            for (let j = 0; j < piece.len; j++) {
+              const k = piece.lo + j,
+                c = Math.floor(k / K),
+                r = Math.floor((k % K) / C);
+              if (!valid[k]) continue;
+              const xx = shiftX + c * B - pos * f;
+              const a = p[0] + c * p[2],
+                b = y + r * p[3];
+              const A = piece.A,
+                l = 4 * j;
+              const v = A[l] + a * A[l + 1] + b * A[l + 2] + a * b * A[l + 3] + p[4] - obs[k];
+              if ((pos === 0 || xx >= 1) && (pos === count || xx + B <= shift - 1)) {
+                score += sq(v);
+                num++;
+              } else if (v > 0) score += sq(v);
+            }
+            score =
+              (score + 18) / (num + 1) +
+              Math.abs(Math.ceil(shift) + f * count - (R - L - 24)) * 0.4;
+            if (score < best) {
+              best = score;
+              initial = p;
+            }
+          }
+          tests.push({ pos, piece, term, d, best, initial });
+        }
+      }
+    }
+    tests.sort((a, b) => a.best - b.best);
+    const ranked = [];
+    let before;
+    const chosen = tests.slice(0, 16);
+    for (const d of [0, 1]) {
+      const list = chosen.filter((a) => a.d === d);
+      if (!list.length) continue;
+      before = basis(-d, gx, raw, N);
+      const afterCache = new Map();
+      for (const t of list) {
+        const {
+          piece,
+          pos,
+          initial,
+          term: { shift, count },
+        } = t;
+        if (!afterCache.has(shift)) {
+          const post = layout(-Math.floor(shift), gw, count);
+          afterCache.set(shift, basis(-d, post, shift % 1 ? dict.raw14H : raw, N));
+        }
+        const V = before.slice(0, pos).concat(piece, afterCache.get(shift).slice(pos));
+        if (V.length !== count + 1 || V.some((v) => !v.len)) continue;
+        let trial;
+        for (const yy of new Set([initial[1], 0.025, 0.5, 0.95])) {
+          const p = [0.62, yy, 0.007, -0.011, 0.49];
+          const path = solve(V, p, Math.min(N, 1700), 65, 0.22);
+          const a = refine(V, path, p);
+          if (!trial || a.score < trial.score) trial = a;
+        }
+        ranked.push({ ...trial, V });
+      }
+    }
+    ranked.sort((a, b) => a.score - b.score);
+    for (let trial of ranked.slice(0, 4)) {
+      const V = trial.V;
+      for (let it = 0; it < 3; it++) {
+        const path = solve(V, trial.p, N, 150, 0.21);
+        const a = refine(V, path, trial.p);
+        if (a.score >= trial.score) break;
+        trial = { ...a, V };
+      }
+      variants.push(trial);
+    }
+    variants.sort((a, b) => a.score - b.score);
+  }
+  if (
+    light &&
+    data.canMix && data.canMix() &&
+    !data.count &&
+    f === 14 &&
+    data.rect.measured.bubble &&
+    n >= 2 &&
+    n <= 26 &&
+    (variants[0].error > 0.55 ||
+      data.terms?.length ||
+      (variants[0].error > 0.36 && Math.abs(R - L - 24 - f * n) > 1))
+  ) {
+    mixedSearch();
+  }
 
   let bestFit = variants[0];
   const missing = 21 * n + 36 - (R - L);
@@ -559,14 +859,19 @@ function solveDark(data, dict, progress) {
   }
   report(0.92, '逐字核对候选');
   let { V, path, p, error } = bestFit;
-  const charAt = (a, i) => (V[i].digit ? String(a) : chars[a]);
+  const charAt = (a, i) => V[i].word || (V[i].digit ? String(a) : chars[a]);
   const { target } = project(V, p, N),
     delta = new Float32Array(size);
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < V.length; i++) {
     const { Q, lo, len } = V[i];
     for (let k = 0; k < len; k++) delta[lo + k] += Q[path[i] * len + k];
   }
+  const gaps = [];
   const alts = V.map(({ Q, lo, len }, i) => {
+    if (V[i].word) {
+      gaps.push(null);
+      return V[i].word;
+    }
     const scores = new Float64Array(V[i].digit ? 10 : N);
     for (let a = 0; a < scores.length; a++)
       for (let k = 0; k < len; k++)
@@ -574,6 +879,9 @@ function solveDark(data, dict, progress) {
           const d = delta[lo + k] - target[lo + k] + Q[a * len + k] - Q[path[i] * len + k];
           scores[a] += d * d;
         }
+    let next = Infinity;
+    for (let j = 0; j < scores.length; j++) if (j !== path[i]) next = Math.min(next, scores[j]);
+    gaps.push(Math.round(100 * (next - scores[path[i]])) / 100);
     return [
       path[i],
       ...Array.from(scores.keys())
@@ -588,6 +896,9 @@ function solveDark(data, dict, progress) {
   return {
     text: path.map(charAt).join(''),
     error,
+    detail: light
+      ? { gaps, terms: V.filter((a) => a.word).map((a) => a.word), tokens: path.map(charAt) }
+      : undefined,
     alts,
     cols,
     rows,

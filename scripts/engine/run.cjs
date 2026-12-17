@@ -17,7 +17,18 @@ const clampError = (v) => Math.round(v * 1000) / 1000;
 function makeDictionary(options) {
   const dict = { ...chars };
   const used = new Set();
-  for (const key of ['raw', 'raw14', 'rawQ', 'rawD', 'red', 'green']) {
+  for (const key of [
+    'raw',
+    'raw14',
+    'raw12',
+    'raw13',
+    'raw14H',
+    'latin',
+    'rawQ',
+    'rawD',
+    'red',
+    'green',
+  ]) {
     let value;
     Object.defineProperty(dict, key, {
       get() {
@@ -56,6 +67,74 @@ function match(image, rect, options, lib) {
   const skip = (note) => ({ ...item, note });
   const red = mode === 'red',
     green = mode === 'green';
+  if (mode === 'light') {
+    used.clear();
+    if (!rect.measured) return skip('未找到连续的浅底色块。保留原始网格和气泡边缘，按一行框选。');
+    const g = rect.measured;
+    const { cols, rows, bw, bh, xg, yg, bg, ink, count, f } = g;
+    Object.assign(item, {
+      grid: { cols, rows, block: bw, blockY: bh, origin: [xg, yg] },
+      ink,
+      background: bg,
+      layout: g.bubble ? 'bubble' : 'strip',
+      fontSize: f,
+      estimatedSlots: count,
+    });
+    if (rows < 2 || g.useful < Math.max(4, count * 2))
+      return skip('有效色块不足两排或列数过少，仅给出实测墨量。');
+    if (count < 1 || count > 48 || count * f > cols * bw + f || bw > f - 2)
+      return skip('网格、字宽或字数不匹配，仅给出实测墨量。');
+    const res = solveDark(
+      {
+        ...settings,
+        mode: 'light',
+        terms: options.terms,
+        canMix: () => !options.font && used.has('DirectWrite') && !used.has('Pillow'),
+      },
+      dict,
+    );
+    if (!res?.text) return skip(res?.message || '没有足够的有效色块。');
+    const approx = used.has('Pillow');
+    const err = res.error;
+    item.model = [...used];
+    item.error = clampError(err);
+    item.metric = 'sampled_mae';
+    if (!Number.isFinite(err) || err > (g.bubble && !approx ? 0.85 : 0.65))
+      return skip('字模与实测色块偏差过大，保留网格供复核。');
+    const { gaps, tokens, other, terms } = res.detail;
+    const uncertain = [];
+    item.text = res.text;
+    item.charOptions = res.alts;
+    item.masked = tokens
+      .map((token, i) => {
+        const alternate = other && other.length === res.text.length && other[i] !== token;
+        const weak = gaps[i] !== null && (gaps[i] < 4 || alternate || err > 0.6 || !g.bubble);
+        if (weak) {
+          uncertain.push({
+            position: i + 1,
+            options: [...new Set([token, ...(alternate ? [other[i]] : []), ...res.alts[i]])].slice(
+              0,
+              3,
+            ),
+          });
+          return '□';
+        }
+        return token;
+      })
+      .join('');
+    item.uncertain = uncertain;
+    if (terms.length) item.latinTerms = terms;
+    item.status =
+      !approx && g.bubble && rows >= 3 && !uncertain.length && !terms.length && err < 0.55
+        ? 'close'
+        : 'review';
+    item.note =
+      '浅底文字候选，误差表示色块平均偏差。' +
+      (terms.length ? '英文仅在候选词表中比对，每个英文词按一个位置计。' : '') +
+      (g.bubble ? '' : '缺失完整气泡，起点和基线为估计值。') +
+      (approx ? '使用近似字模。' : '');
+    return item;
+  }
   if (mode === 'unknown') return skip('未定位到支持的单行气泡或红笔色块。');
   if (mode === 'dark' && settings.block && ![9, 13.5].includes(settings.block))
     return skip('深色模型支持 9 或 13.5 像素网格。');

@@ -52,6 +52,14 @@ def crop(raster, x, y, width, height):
 
 
 def generate(key, render):
+    if key == "latin":
+        from advances import advances
+        letters = "".join(chr(i) for i in range(32, 127))
+        return struct.pack("<95f", *advances(letters)) + b"".join(
+            crop(render(letters, 14, x, 18), 3, 5, 16, 16) for x in (4, 4.5)
+        )
+    if key in ("raw12", "raw13", "raw14H"):
+        return crop(render(LEXICON, int(key[3:5]), 4.5 if key.endswith("H") else 4, 18), 3, 5, 16, 16)
     if key == "raw14":
         return crop(render(LEXICON, 14, 4, 18), 3, 5, 16, 16)
     if key == "rawD":
