@@ -162,6 +162,56 @@ function match(image, rect, options, lib) {
   if (approximate && !red && error > (pooled ? 2.5 : 1.1)) {
     return skip('本地近似字体与截图偏差过大，请用匹配的系统字体重新核对。');
   }
+  if (mode === 'dark' && result.sampling) {
+    const a = result.sampling;
+    const grid = { cols, rows, block, blockY: block, origin: a.origin };
+    if (a.dx !== undefined) grid.offset = [a.dx, a.dy];
+    Object.assign(item, {
+      grid,
+      ink: a.support,
+      fontSize: a.fontSize,
+      background: 47,
+      error: clampError(error),
+      maxError: clampError(a.maxError),
+      metric: 'sampled_mae',
+      model: [...used],
+    });
+    const activeRows = a.support.filter((row) => row.some((v) => v > 1)).length;
+    if (activeRows < 2 || a.observed < Math.max(4, text.length * 2))
+      return skip('有效色块排数或数量不足，仅保留实测数据。');
+    if (error > 0.64 || a.maxError > 3.2)
+      return skip('已尝试多个采样位置，仍有明显偏差。请检查原图缩放、选区及混排。');
+    const uncertain = [];
+    const masked = Array.from(text, (ch, i) => {
+      const other = [...new Set(a.near.map((v) => v[i]).filter((v) => v && v !== ch))];
+      if (other.length || a.gaps[i] < 2.5 || error > 0.48) {
+        const options = [...new Set([ch, ...other, ...alts[i]])];
+        alts[i] = options.slice(0, 5).join('');
+        uncertain.push({ position: i + 1, options: options.slice(0, 3) });
+        return '□';
+      }
+      return ch;
+    }).join('');
+    const reliable =
+      !approximate &&
+      !uncertain.length &&
+      error <= 0.32 &&
+      a.maxError <= 0.76 &&
+      a.observed >= a.cells * 0.75 &&
+      text.length >= 2;
+    return {
+      ...item,
+      text,
+      masked,
+      uncertain,
+      charOptions: alts,
+      status: reliable ? 'close' : 'review',
+      note:
+        message +
+        (approximate ? ' 使用近似字模。' : '') +
+        (uncertain.length ? ' 有多个近似解，存疑位置用 □ 标出。' : ''),
+    };
+  }
   const status = red ? 'low' : approximate || error >= (pooled ? 2.5 : 0.7) ? 'review' : 'close';
   const metric = red ? 'outside_covered_interval' : pooled ? 'green_mae' : 'sampled_mae';
   return {

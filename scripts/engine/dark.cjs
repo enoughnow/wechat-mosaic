@@ -407,10 +407,13 @@ function fit(
   const prior = Float32Array.from({ length: N }, (_, k) =>
     Math.log(1300000 / ((freq[k] || 0) + 150)),
   );
+  const dark = !light && !green;
   const shiftX = xg - start,
     shiftY = yg - base + (small ? 13 : 20);
-  const layout = (offset = 0, width = gw, nSlots = n) =>
+  const layout = (offset = 0, width = gw, nSlots = n, keepEdge = dark && !small && width === gw) =>
     Array.from({ length: nSlots }, (_, i) => {
+      // At 150% the baseline starts at a half pixel. The last antialiased
+      // column sometimes belongs to the bubble even though the first does not.
       const list = [];
       for (let c = 0; c < cols; c++) {
         const xs = [];
@@ -418,7 +421,9 @@ function fit(
         for (let t = 0; t <= nx; t++) {
           const x = Math.floor(ix + t * step);
           xs.push(
-            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || x < width - 1) ? x : -1,
+            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || keepEdge || x < width - 1)
+              ? x
+              : -1,
           );
         }
         if (xs.some((x) => x >= 0)) list.push({ c, xs });
@@ -611,6 +616,8 @@ function fit(
     const low = [-0.18, -0.14, -0.018, -0.1, 0.23],
       high = [1.2, 1.16, 0.018, 0.1, 0.72];
     function measure(grad) {
+      let maxError = 0,
+        excess = 0;
       let sse = 0,
         abs = 0;
       for (let k = 0; k < size; k++)
@@ -628,6 +635,8 @@ function fit(
             (subtract ? p[4] : -p[4]) -
             obs[k];
           if (obs[k] === 0 && d < 0) continue;
+          maxError = Math.max(maxError, Math.abs(d));
+          excess += sq(Math.max(0, Math.abs(d) - 0.55));
           sse += d * d;
           abs += Math.abs(d);
           if (grad) {
@@ -641,6 +650,8 @@ function fit(
           }
         }
       return {
+        maxError,
+        excess,
         p: p.slice(),
         path,
         score:
@@ -667,41 +678,140 @@ function fit(
     return measure(null);
   }
   const variants = [];
-  for (let d = 0; d < 2; d++) {
-    report(0.08 + d * 0.35, '建立字形采样模型');
-    const V = basis(-d * step, gx, raw, N),
-      shortlist = [];
-    for (const y of [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95]) {
-      const p = light
-        ? [0.64, y, 0.008, -0.012, 0.47]
-        : small
-          ? [0.78, y, 0.012, -0.024, 0.41]
-          : [0.395, y, -0.0034, -0.025, 0.48];
-      const path = solve(
-        V,
-        p,
-        Math.min(N, light ? 2600 : 1900),
-        light ? 90 : 30,
-        light ? 0.22 : 0.13,
-      );
-      shortlist.push(refine(V, path, p));
+  // A 150% scaled grid samples every 1.5 device pixels. Rounding a
+  // 13.5-pixel cell to its bounds does not determine the sampling lattice.
+  // Search fractional origins before spending a full dictionary pass.
+  function searchDark() {
+    const m = Math.min(2300, N);
+    const trials = [];
+    const ySeeds = [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95];
+    const ix = small ? [0.78, 0.41] : [0.395];
+    const ys = small ? [0, -1, 1] : [0, -1.5, 0.5, -1, -0.5, 1];
+    const xs = small ? [0] : [0, -0.5, 0.5, -1];
+    const rating = (t) => t.score + t.excess * 1.5;
+    const byFit = (a, b) => rating(a) - rating(b);
+    const strong = (t) => t && t.maxError < 0.67 && t.error < 0.295;
+    function examine(dx, dy, xSeeds) {
+      const g = dx === 0 ? gx : layout(dx);
+      if (g.some((cell) => !cell.len)) return;
+      const V = basis(dy, g, raw, m);
+      const rough = [];
+      for (const x of xSeeds)
+        for (const y of ySeeds) {
+          const p = small ? [x, y, 0.009, -0.024, 0.43] : [x, y, -0.0034, -0.025, 0.48];
+          const path = solve(V, p, m, 36, 0.15);
+          rough.push({ ...refine(V, path, p), dx, dy });
+        }
+      rough.sort(byFit);
+      trials.push(...rough.slice(0, 3));
+      trials.sort(byFit);
     }
-    report(0.25 + 0.35 * d, '比对常用字和相邻色块');
-    shortlist.sort((a, b) => a.score - b.score);
-    for (const start of shortlist.slice(0, 2)) {
-      let best = start;
-      for (let iter = 0; iter < 3; iter++) {
-        const path = solve(V, best.p, N, iter ? 118 : 70, 0.06);
-        const next = refine(V, path, best.p);
-        if (next.score >= best.score - 1e-5) break;
-        best = next;
+    report(0.08, '测量字形与色块的相对位置');
+    for (let i = 0; i < xs.length; i++) {
+      for (const dy of ys) examine(xs[i], dy, ix);
+      report(0.08 + (0.3 * (i + 1)) / xs.length, '核对色块的水平和垂直采样位置');
+      if (strong(trials[0])) break;
+    }
+    if (!small && !strong(trials[0])) {
+      // A nonstandard horizontal interpolation weight can hide the
+      // correct vertical position in the first pass. Always retry the
+      // zero-horizontal-offset family as well as the highest scoring fits.
+      const pending = new Set(ys.map((dy) => '0,' + dy));
+      for (const a of trials.slice(0, 6)) pending.add(a.dx + ',' + a.dy);
+      for (const key of pending) {
+        const [dx, dy] = key.split(',').map(Number);
+        examine(dx, dy, [0.16, 0.57, 0.85]);
       }
-      variants.push({ ...best, V });
     }
+    report(0.42, '用完整字库复核候选');
+    // Keep the large basis for just the winning phase. Other projections
+    // can be reconstructed from their two offsets.
+    let leader;
+    const phases = new Set();
+    for (const a of trials) {
+      const key = a.dx + ',' + a.dy;
+      if (phases.has(key)) continue;
+      phases.add(key);
+      const same = trials.filter((t) => t.dx === a.dx && t.dy === a.dy);
+      const V = basis(a.dy, a.dx === 0 ? gx : layout(a.dx), raw, N);
+      for (const seed of same.slice(0, 3)) {
+        let trial = seed;
+        for (let i = 0; i < 3; i++) {
+          const path = solve(V, trial.p, N, i ? 118 : 72, 0.08);
+          const next = { ...refine(V, path, trial.p), dx: a.dx, dy: a.dy };
+          if (rating(next) >= rating(trial) - 1e-5) break;
+          trial = next;
+        }
+        variants.push(trial);
+        if (!leader || rating(trial) < rating(leader)) {
+          if (leader) delete leader.V;
+          leader = trial;
+          leader.V = V;
+        }
+      }
+      if (strong(leader) || phases.size >= 3) break;
+    }
+    // Compare the alternate right boundary if the rasterizer may have
+    // clipped the final bearing. Only the last glyph projection changes.
+    if (!small && (leader.error > 0.265 || leader.maxError > 0.55)) {
+      const last = layout(leader.dx, gw, n, false).at(-1);
+      if (last.len) {
+        const V = leader.V.slice();
+        V[n - 1] = basis(leader.dy, [last], raw, N)[0];
+        const seeds = [leader.p, ...ySeeds.map((y) => [0.395, y, -0.0034, -0.025, 0.48])];
+        const pool = seeds.map((p) => refine(V, solve(V, p, m, 38, 0.15), p)).sort(byFit);
+        for (let trial of pool.slice(0, 2)) {
+          for (let i = 0; i < 3; i++) {
+            const next = refine(V, solve(V, trial.p, N, i ? 118 : 72, 0.08), trial.p);
+            if (rating(next) >= rating(trial) - 1e-5) break;
+            trial = next;
+          }
+          variants.push({ ...trial, V, dx: leader.dx, dy: leader.dy, clipped: true });
+        }
+      }
+    }
+    variants.sort(byFit);
+    // Also keep close paths reached before refinement to detect ambiguous
+    // characters. These hypotheses never replace the selected full fit.
+    variants.push(...trials.slice(0, 10));
   }
+  if (dark) searchDark();
+  else {
+    for (let d = 0; d < 2; d++) {
+      report(0.08 + d * 0.35, '建立字形采样模型');
+      const V = basis(-d * step, gx, raw, N),
+        shortlist = [];
+      for (const y of [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95]) {
+        const p = light
+          ? [0.64, y, 0.008, -0.012, 0.47]
+          : small
+            ? [0.78, y, 0.012, -0.024, 0.41]
+            : [0.395, y, -0.0034, -0.025, 0.48];
+        const path = solve(
+          V,
+          p,
+          Math.min(N, light ? 2600 : 1900),
+          light ? 90 : 30,
+          light ? 0.22 : 0.13,
+        );
+        shortlist.push(refine(V, path, p));
+      }
+      report(0.25 + 0.35 * d, '比对常用字和相邻色块');
+      shortlist.sort((a, b) => a.score - b.score);
+      for (const start of shortlist.slice(0, 2)) {
+        let best = start;
+        for (let iter = 0; iter < 3; iter++) {
+          const path = solve(V, best.p, N, iter ? 118 : 70, 0.06);
+          const next = refine(V, path, best.p);
+          if (next.score >= best.score - 1e-5) break;
+          best = next;
+        }
+        variants.push({ ...best, V });
+      }
+    }
 
-  variants.sort((a, b) => a.score - b.score);
-
+    variants.sort((a, b) => a.score - b.score);
+  }
   function mixedSearch() {
     const choices = require('./latin.cjs')(dict.latin, R - L - 24, data.terms || [], f, B);
     if (!choices.length) return;
@@ -798,7 +908,8 @@ function fit(
   }
   if (
     light &&
-    data.canMix && data.canMix() &&
+    data.canMix &&
+    data.canMix() &&
     !data.count &&
     f === 14 &&
     data.rect.measured.bubble &&
@@ -814,7 +925,7 @@ function fit(
   let bestFit = variants[0];
   const missing = 21 * n + 36 - (R - L);
   if (
-    bestFit.error > 0.7 &&
+    bestFit.error > 0.44 &&
     !green &&
     !small &&
     missing >= 6 &&
@@ -866,6 +977,9 @@ function fit(
     const { Q, lo, len } = V[i];
     for (let k = 0; k < len; k++) delta[lo + k] += Q[path[i] * len + k];
   }
+  const nearby = dark
+    ? variants.filter((v) => v.score <= bestFit.score + 2.8 && v.error <= error + 0.135)
+    : [];
   const gaps = [];
   const alts = V.map(({ Q, lo, len }, i) => {
     if (V[i].word) {
@@ -896,6 +1010,25 @@ function fit(
   return {
     text: path.map(charAt).join(''),
     error,
+    sampling: dark
+      ? {
+          fontSize: f,
+          origin: [xg, yg],
+          maxError: bestFit.maxError,
+          excess: bestFit.excess,
+          dx: bestFit.dx,
+          dy: bestFit.dy,
+          observed: good / C,
+          cells: size / C,
+          gaps,
+          near: nearby.map((t) => t.path.map(charAt).join('')),
+          support: Array.from({ length: rows }, (_, r) =>
+            Array.from({ length: cols }, (_, c) =>
+              valid[c * K + r * C] ? obs[c * K + r * C] : null,
+            ),
+          ),
+        }
+      : undefined,
     detail: light
       ? { gaps, terms: V.filter((a) => a.word).map((a) => a.word), tokens: path.map(charAt) }
       : undefined,

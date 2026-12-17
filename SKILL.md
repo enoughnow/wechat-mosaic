@@ -1,6 +1,6 @@
 ---
 name: wechat-mosaic
-description: Compare pixelated WeChat text locally. Use when asked to 还原微信马赛克、识别打码聊天文字、分析浅底预览、中英文混排或红笔遮挡的单字. Handles light, dark and green bubbles, rectangular light grids and short embedded Latin terms. Report candidates and uncertain positions. Excludes photos, avatars, ordinary OCR and QR codes.
+description: Compare pixelated WeChat text locally. Use when asked to 还原微信马赛克、识别打码聊天文字、分析浅底预览、中英文混排或红笔遮挡的单字. Handles dark bubbles with fractional sampling offsets, light and green bubbles, rectangular light grids and short embedded Latin terms. Report candidates and uncertain positions. Excludes photos, avatars, ordinary OCR and QR codes.
 ---
 
 # 微信马赛克文字比对
@@ -16,6 +16,12 @@ python -B -X utf8 "<skill-dir>/scripts/recognize.py" "<image.png>"
 ```
 
 多张图在命令末尾依次追加路径。默认以 UTF-8 JSON 返回每张图的 `rows`，按画面从上到下排列。先对照图片检查 `box` 是否覆盖了每条目标消息，自动定位最多返回 25 个区域。漏行、串行、误框昵称或识别出乱码时，用 `--rect X,Y,W,H` 单独重跑。坐标单位为原图像素，原点在左上角，保留气泡上下边界和左右留白。
+
+## 深色气泡与采样偏移
+
+按原图运行自动模式，检查 `fontSize`、`grid.block`、`grid.offset` 和 `maxError`。深色气泡会尝试不同水平和垂直采样位置，复核末字边缘。13.5 px 格距常见于 54 px 高、21 px 正文的气泡。昵称与正文用不同字号，不能用昵称宽度推断正文字数。请以当前图片和本次程序输出为准，旧版的失败记录不能用于排除某类气泡。
+
+有多个近似解时列出 `text` 和 `masked`，使用 `uncertain` 核对备选。只有一排有效色块或逐格偏差过大时，保留观测，不把乱码当作原文。深色的 `ink` 表示相对底色的变亮量。若需重试，使用 `--mode dark --rect X,Y,W,H`，保留完整气泡。只在确认网格间距或字数时手动指定。
 
 ## 浅色气泡与浅底预览
 

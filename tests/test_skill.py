@@ -85,6 +85,45 @@ class RecognitionTests(unittest.TestCase):
         self.assertLess(row["error"], 0.7)
         self.assertEqual("".join(v[0] for v in row["charOptions"]), row["text"])
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_dark_fractional_alignment(self):
+        pair, shift = run(ROOT / "tests/dark_pair.png", ROOT / "tests/dark_shift.png")
+        self.assertEqual([r["text"] for r in pair["rows"]], ["今晚一起去看电影吗", "下班了吗"])
+        for row in pair["rows"]:
+            self.assertEqual(row["fontSize"], 21)
+            self.assertEqual(row["grid"]["block"], 13.5)
+            # Shifting the window by one whole 1.5 px step can place the
+            # same phase in the neighbouring interpolation interval.
+            dx, dy = row["grid"]["offset"]
+            self.assertEqual((dx, dy % 1.5), (0, 0.5))
+            self.assertLess(row["maxError"], 0.8)
+            self.assertEqual(len(row["ink"]), 2)
+        rows = shift["rows"]
+        self.assertEqual([r["text"] for r in rows], ["明天见", "明天见", "今天晚上吃什么"])
+        self.assertEqual([r["fontSize"] for r in rows], [21, 14, 21])
+        self.assertEqual(rows[0]["grid"]["offset"][0], -0.5)
+        self.assertEqual(rows[2]["grid"]["offset"][1], -0.5)
+        for row in rows:
+            if row["uncertain"]:
+                self.assertIn("□", row["masked"])
+                self.assertEqual(row["status"], "review")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite calibration")
+    def test_dark_inconsistent_one_row(self):
+        # One stripe can produce low means when blank rows dominate the crop.
+        with tempfile.TemporaryDirectory() as folder:
+            filename = Path(folder) / "stripe.png"
+            im = Image.new("RGB", (198, 86), (30, 30, 31))
+            draw = ImageDraw.Draw(im)
+            draw.rectangle((24, 13, 143, 66), fill=(47, 47, 48))
+            for i, ink in enumerate((38, 41, 33, 70, 53, 31, 22)):
+                x = 35 + (27*i+1)//2
+                draw.rectangle((x, 34, 34+(27*(i+1)+1)//2, 46), fill=(47+ink, 47+ink, 48+ink))
+            im.save(filename)
+            row = run("--mode", "dark", filename)[0]["rows"][0]
+            self.assertEqual(row["status"], "unmatched")
+            self.assertIsNone(row["text"])
+
     def test_multiple_bubbles(self):
         with tempfile.TemporaryDirectory() as folder:
             filename = Path(folder) / "pair.png"

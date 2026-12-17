@@ -26,3 +26,5 @@ node_modules/
 !tests/mix_app.png
 !tests/mix_code.png
 !docs/preview.png
+!tests/dark_pair.png
+!tests/dark_shift.png

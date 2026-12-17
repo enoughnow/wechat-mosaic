@@ -132,7 +132,7 @@ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
 FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --><meta name="application-version" content="1.2.0">
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --><meta name="application-version" content="1.3.0">
 </head>
 <body>
 <header><div class="wrap row"><div class="row brand"><svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#315fea"/><g fill="white"><rect x="8" y="8" width="7" height="7" rx="1.6" opacity=".55"/><rect x="17" y="8" width="6" height="6" rx="1.4" opacity=".8"/><rect x="27" y="8" width="5" height="5" rx="1.3"/><rect x="8" y="17" width="7" height="7" rx="1.6" opacity=".8"/><rect x="8" y="26" width="7" height="6" rx="1.5"/><path d="M19 18h12m-6 0v13m-5 0h10" fill="none" stroke="white" stroke-linecap="round" stroke-width="3"/></g></svg><h1>马赛克文字分析</h1><a class="brandtag" title="访问作者的 GitHub 主页" href="https://github.com/enoughnow" target="_blank" rel="noopener noreferrer">by enoughnow</a></div>
@@ -217,7 +217,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --><m
 <div class="row bottom"><span>图片只在当前页面处理，关闭页面后清空。</span><span>色块匹配存在多解，结果仅供核对。</span></div>
 <footer>
 <nav aria-label="项目与下载">
-<span>v1.2.0　作者 <a href="https://github.com/enoughnow" target="_blank" rel="noopener noreferrer">enoughnow</a> &nbsp;/&nbsp; <a href="https://github.com/enoughnow/wechat-mosaic" target="_blank" rel="noopener noreferrer">wechat-mosaic</a></span>
+<span>v1.3.0　作者 <a href="https://github.com/enoughnow" target="_blank" rel="noopener noreferrer">enoughnow</a> &nbsp;/&nbsp; <a href="https://github.com/enoughnow/wechat-mosaic" target="_blank" rel="noopener noreferrer">wechat-mosaic</a></span>
 <div><a href="https://github.com/enoughnow/wechat-mosaic#安装到-codex" target="_blank" rel="noopener noreferrer">安装 Codex Skill</a><a class="portable" href="./index.html" download="马赛克文字分析工具.html">下载离线版 HTML</a></div>
 </nav>
 <details open><summary>微信截图里的马赛克文字能还原吗？</summary>
@@ -234,7 +234,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. --><m
 <div class="guide"><h3>1　选一张原始截图</h3><p>拖放、打开图片，或在页面上按 Ctrl + V 粘贴。建议使用电脑上的新版 Edge 或 Chrome。页面加载后可离线分析。可先用内置的合成示例试一遍。</p>
 <h3>2　框选一行打码文字</h3><p>如果识别到了多个区域，点区域编号切换，或点「全部分析」逐条计算。批量处理会自动选择模式和字数。也可以在图上拖动重新框选，保留气泡左右边缘，避开头像与昵称。滚轮缩放，按住空格拖动平移。触屏可用下方按钮缩放。</p>
 <h3>3　开始分析并核对</h3><p>使用「开始分析」或 Ctrl + Enter。默认自动选择模型。匹配不好时，尝试手动指定色块边长和字数。点选字符可以切换备选字，也可直接编辑整句。手动改动不会重新计算原候选的误差。</p>
-<h3>各模式的适用范围</h3><p>浅色默认按 14 像素字宽分析，启用「浅色选项」可分别指定网格高度、字宽和候选英文词。混排只在内置词表和补充词中比对，字数请留空。深色与绿色气泡按特定微信字号和色块网格匹配，适合未缩放的单行中文。标点、数字、表情、混排及重复打码可能造成误识别。红笔模式按单个汉字试算，重叠位置无法补回被遮住的原始像素。</p>
+<h3>各模式的适用范围</h3><p>浅色默认按 14 像素字宽分析，启用「浅色选项」可分别指定网格高度、字宽和候选英文词。混排只在内置词表和补充词中比对，字数请留空。深色气泡自动尝试不同的横向与纵向采样偏移并核对末字边缘，支持 14 和 21 px 正文。绿色气泡按特定微信字号和色块网格匹配，适合未缩放的单行中文。标点、数字、表情、混排及重复打码可能造成误识别。红笔模式按单个汉字试算，重叠位置无法补回被遮住的原始像素。</p>
 <h3>预览与导出</h3><p>「去红笔」估算被红色覆盖后残留的灰度。强度滑块只影响预览和导出的分离图。「平滑预览」用于观察整体轮廓，不增加细节。「保存选区」导出当前预览，「保存对照图」将截图与注明推测的文字一起保存。所有分析都从原始像素开始。</p></div></dialog>
 <script type="application/x-worker" id="workerSource">
 // BEGIN SHARED MATCHER
@@ -696,10 +696,13 @@ function fit(
   const prior = Float32Array.from({ length: N }, (_, k) =>
     Math.log(1300000 / ((freq[k] || 0) + 150)),
   );
+  const dark = !light && !green;
   const shiftX = xg - start,
     shiftY = yg - base + (small ? 13 : 20);
-  const layout = (offset = 0, width = gw, nSlots = n) =>
+  const layout = (offset = 0, width = gw, nSlots = n, keepEdge = dark && !small && width === gw) =>
     Array.from({ length: nSlots }, (_, i) => {
+      // At 150% the baseline starts at a half pixel. The last antialiased
+      // column sometimes belongs to the bubble even though the first does not.
       const list = [];
       for (let c = 0; c < cols; c++) {
         const xs = [];
@@ -707,7 +710,9 @@ function fit(
         for (let t = 0; t <= nx; t++) {
           const x = Math.floor(ix + t * step);
           xs.push(
-            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || x < width - 1) ? x : -1,
+            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || keepEdge || x < width - 1)
+              ? x
+              : -1,
           );
         }
         if (xs.some((x) => x >= 0)) list.push({ c, xs });
@@ -900,6 +905,8 @@ function fit(
     const low = [-0.18, -0.14, -0.018, -0.1, 0.23],
       high = [1.2, 1.16, 0.018, 0.1, 0.72];
     function measure(grad) {
+      let maxError = 0,
+        excess = 0;
       let sse = 0,
         abs = 0;
       for (let k = 0; k < size; k++)
@@ -917,6 +924,8 @@ function fit(
             (subtract ? p[4] : -p[4]) -
             obs[k];
           if (obs[k] === 0 && d < 0) continue;
+          maxError = Math.max(maxError, Math.abs(d));
+          excess += sq(Math.max(0, Math.abs(d) - 0.55));
           sse += d * d;
           abs += Math.abs(d);
           if (grad) {
@@ -930,6 +939,8 @@ function fit(
           }
         }
       return {
+        maxError,
+        excess,
         p: p.slice(),
         path,
         score:
@@ -956,41 +967,140 @@ function fit(
     return measure(null);
   }
   const variants = [];
-  for (let d = 0; d < 2; d++) {
-    report(0.08 + d * 0.35, '建立字形采样模型');
-    const V = basis(-d * step, gx, raw, N),
-      shortlist = [];
-    for (const y of [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95]) {
-      const p = light
-        ? [0.64, y, 0.008, -0.012, 0.47]
-        : small
-          ? [0.78, y, 0.012, -0.024, 0.41]
-          : [0.395, y, -0.0034, -0.025, 0.48];
-      const path = solve(
-        V,
-        p,
-        Math.min(N, light ? 2600 : 1900),
-        light ? 90 : 30,
-        light ? 0.22 : 0.13,
-      );
-      shortlist.push(refine(V, path, p));
+  // A 150% scaled grid samples every 1.5 device pixels. Rounding a
+  // 13.5-pixel cell to its bounds does not determine the sampling lattice.
+  // Search fractional origins before spending a full dictionary pass.
+  function searchDark() {
+    const m = Math.min(2300, N);
+    const trials = [];
+    const ySeeds = [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95];
+    const ix = small ? [0.78, 0.41] : [0.395];
+    const ys = small ? [0, -1, 1] : [0, -1.5, 0.5, -1, -0.5, 1];
+    const xs = small ? [0] : [0, -0.5, 0.5, -1];
+    const rating = (t) => t.score + t.excess * 1.5;
+    const byFit = (a, b) => rating(a) - rating(b);
+    const strong = (t) => t && t.maxError < 0.67 && t.error < 0.295;
+    function examine(dx, dy, xSeeds) {
+      const g = dx === 0 ? gx : layout(dx);
+      if (g.some((cell) => !cell.len)) return;
+      const V = basis(dy, g, raw, m);
+      const rough = [];
+      for (const x of xSeeds)
+        for (const y of ySeeds) {
+          const p = small ? [x, y, 0.009, -0.024, 0.43] : [x, y, -0.0034, -0.025, 0.48];
+          const path = solve(V, p, m, 36, 0.15);
+          rough.push({ ...refine(V, path, p), dx, dy });
+        }
+      rough.sort(byFit);
+      trials.push(...rough.slice(0, 3));
+      trials.sort(byFit);
     }
-    report(0.25 + 0.35 * d, '比对常用字和相邻色块');
-    shortlist.sort((a, b) => a.score - b.score);
-    for (const start of shortlist.slice(0, 2)) {
-      let best = start;
-      for (let iter = 0; iter < 3; iter++) {
-        const path = solve(V, best.p, N, iter ? 118 : 70, 0.06);
-        const next = refine(V, path, best.p);
-        if (next.score >= best.score - 1e-5) break;
-        best = next;
+    report(0.08, '测量字形与色块的相对位置');
+    for (let i = 0; i < xs.length; i++) {
+      for (const dy of ys) examine(xs[i], dy, ix);
+      report(0.08 + (0.3 * (i + 1)) / xs.length, '核对色块的水平和垂直采样位置');
+      if (strong(trials[0])) break;
+    }
+    if (!small && !strong(trials[0])) {
+      // A nonstandard horizontal interpolation weight can hide the
+      // correct vertical position in the first pass. Always retry the
+      // zero-horizontal-offset family as well as the highest scoring fits.
+      const pending = new Set(ys.map((dy) => '0,' + dy));
+      for (const a of trials.slice(0, 6)) pending.add(a.dx + ',' + a.dy);
+      for (const key of pending) {
+        const [dx, dy] = key.split(',').map(Number);
+        examine(dx, dy, [0.16, 0.57, 0.85]);
       }
-      variants.push({ ...best, V });
     }
+    report(0.42, '用完整字库复核候选');
+    // Keep the large basis for just the winning phase. Other projections
+    // can be reconstructed from their two offsets.
+    let leader;
+    const phases = new Set();
+    for (const a of trials) {
+      const key = a.dx + ',' + a.dy;
+      if (phases.has(key)) continue;
+      phases.add(key);
+      const same = trials.filter((t) => t.dx === a.dx && t.dy === a.dy);
+      const V = basis(a.dy, a.dx === 0 ? gx : layout(a.dx), raw, N);
+      for (const seed of same.slice(0, 3)) {
+        let trial = seed;
+        for (let i = 0; i < 3; i++) {
+          const path = solve(V, trial.p, N, i ? 118 : 72, 0.08);
+          const next = { ...refine(V, path, trial.p), dx: a.dx, dy: a.dy };
+          if (rating(next) >= rating(trial) - 1e-5) break;
+          trial = next;
+        }
+        variants.push(trial);
+        if (!leader || rating(trial) < rating(leader)) {
+          if (leader) delete leader.V;
+          leader = trial;
+          leader.V = V;
+        }
+      }
+      if (strong(leader) || phases.size >= 3) break;
+    }
+    // Compare the alternate right boundary if the rasterizer may have
+    // clipped the final bearing. Only the last glyph projection changes.
+    if (!small && (leader.error > 0.265 || leader.maxError > 0.55)) {
+      const last = layout(leader.dx, gw, n, false).at(-1);
+      if (last.len) {
+        const V = leader.V.slice();
+        V[n - 1] = basis(leader.dy, [last], raw, N)[0];
+        const seeds = [leader.p, ...ySeeds.map((y) => [0.395, y, -0.0034, -0.025, 0.48])];
+        const pool = seeds.map((p) => refine(V, solve(V, p, m, 38, 0.15), p)).sort(byFit);
+        for (let trial of pool.slice(0, 2)) {
+          for (let i = 0; i < 3; i++) {
+            const next = refine(V, solve(V, trial.p, N, i ? 118 : 72, 0.08), trial.p);
+            if (rating(next) >= rating(trial) - 1e-5) break;
+            trial = next;
+          }
+          variants.push({ ...trial, V, dx: leader.dx, dy: leader.dy, clipped: true });
+        }
+      }
+    }
+    variants.sort(byFit);
+    // Also keep close paths reached before refinement to detect ambiguous
+    // characters. These hypotheses never replace the selected full fit.
+    variants.push(...trials.slice(0, 10));
   }
+  if (dark) searchDark();
+  else {
+    for (let d = 0; d < 2; d++) {
+      report(0.08 + d * 0.35, '建立字形采样模型');
+      const V = basis(-d * step, gx, raw, N),
+        shortlist = [];
+      for (const y of [0.045, 0.195, 0.325, 0.48, 0.62, 0.78, 0.95]) {
+        const p = light
+          ? [0.64, y, 0.008, -0.012, 0.47]
+          : small
+            ? [0.78, y, 0.012, -0.024, 0.41]
+            : [0.395, y, -0.0034, -0.025, 0.48];
+        const path = solve(
+          V,
+          p,
+          Math.min(N, light ? 2600 : 1900),
+          light ? 90 : 30,
+          light ? 0.22 : 0.13,
+        );
+        shortlist.push(refine(V, path, p));
+      }
+      report(0.25 + 0.35 * d, '比对常用字和相邻色块');
+      shortlist.sort((a, b) => a.score - b.score);
+      for (const start of shortlist.slice(0, 2)) {
+        let best = start;
+        for (let iter = 0; iter < 3; iter++) {
+          const path = solve(V, best.p, N, iter ? 118 : 70, 0.06);
+          const next = refine(V, path, best.p);
+          if (next.score >= best.score - 1e-5) break;
+          best = next;
+        }
+        variants.push({ ...best, V });
+      }
+    }
 
-  variants.sort((a, b) => a.score - b.score);
-
+    variants.sort((a, b) => a.score - b.score);
+  }
   function mixedSearch() {
     const choices = latinTerms(dict.latin, R - L - 24, data.terms || [], f, B);
     if (!choices.length) return;
@@ -1087,7 +1197,8 @@ function fit(
   }
   if (
     light &&
-    data.canMix && data.canMix() &&
+    data.canMix &&
+    data.canMix() &&
     !data.count &&
     f === 14 &&
     data.rect.measured.bubble &&
@@ -1103,7 +1214,7 @@ function fit(
   let bestFit = variants[0];
   const missing = 21 * n + 36 - (R - L);
   if (
-    bestFit.error > 0.7 &&
+    bestFit.error > 0.44 &&
     !green &&
     !small &&
     missing >= 6 &&
@@ -1155,6 +1266,9 @@ function fit(
     const { Q, lo, len } = V[i];
     for (let k = 0; k < len; k++) delta[lo + k] += Q[path[i] * len + k];
   }
+  const nearby = dark
+    ? variants.filter((v) => v.score <= bestFit.score + 2.8 && v.error <= error + 0.135)
+    : [];
   const gaps = [];
   const alts = V.map(({ Q, lo, len }, i) => {
     if (V[i].word) {
@@ -1185,6 +1299,25 @@ function fit(
   return {
     text: path.map(charAt).join(''),
     error,
+    sampling: dark
+      ? {
+          fontSize: f,
+          origin: [xg, yg],
+          maxError: bestFit.maxError,
+          excess: bestFit.excess,
+          dx: bestFit.dx,
+          dy: bestFit.dy,
+          observed: good / C,
+          cells: size / C,
+          gaps,
+          near: nearby.map((t) => t.path.map(charAt).join('')),
+          support: Array.from({ length: rows }, (_, r) =>
+            Array.from({ length: cols }, (_, c) =>
+              valid[c * K + r * C] ? obs[c * K + r * C] : null,
+            ),
+          ),
+        }
+      : undefined,
     detail: light
       ? { gaps, terms: V.filter((a) => a.word).map((a) => a.word), tokens: path.map(charAt) }
       : undefined,
@@ -2216,6 +2349,56 @@ function match(image, rect, options, lib) {
   if (approximate && !red && error > (pooled ? 2.5 : 1.1)) {
     return skip('本地近似字体与截图偏差过大，请用匹配的系统字体重新核对。');
   }
+  if (mode === 'dark' && result.sampling) {
+    const a = result.sampling;
+    const grid = { cols, rows, block, blockY: block, origin: a.origin };
+    if (a.dx !== undefined) grid.offset = [a.dx, a.dy];
+    Object.assign(item, {
+      grid,
+      ink: a.support,
+      fontSize: a.fontSize,
+      background: 47,
+      error: clampError(error),
+      maxError: clampError(a.maxError),
+      metric: 'sampled_mae',
+      model: [...used],
+    });
+    const activeRows = a.support.filter((row) => row.some((v) => v > 1)).length;
+    if (activeRows < 2 || a.observed < Math.max(4, text.length * 2))
+      return skip('有效色块排数或数量不足，仅保留实测数据。');
+    if (error > 0.64 || a.maxError > 3.2)
+      return skip('已尝试多个采样位置，仍有明显偏差。请检查原图缩放、选区及混排。');
+    const uncertain = [];
+    const masked = Array.from(text, (ch, i) => {
+      const other = [...new Set(a.near.map((v) => v[i]).filter((v) => v && v !== ch))];
+      if (other.length || a.gaps[i] < 2.5 || error > 0.48) {
+        const options = [...new Set([ch, ...other, ...alts[i]])];
+        alts[i] = options.slice(0, 5).join('');
+        uncertain.push({ position: i + 1, options: options.slice(0, 3) });
+        return '□';
+      }
+      return ch;
+    }).join('');
+    const reliable =
+      !approximate &&
+      !uncertain.length &&
+      error <= 0.32 &&
+      a.maxError <= 0.76 &&
+      a.observed >= a.cells * 0.75 &&
+      text.length >= 2;
+    return {
+      ...item,
+      text,
+      masked,
+      uncertain,
+      charOptions: alts,
+      status: reliable ? 'close' : 'review',
+      note:
+        message +
+        (approximate ? ' 使用近似字模。' : '') +
+        (uncertain.length ? ' 有多个近似解，存疑位置用 □ 标出。' : ''),
+    };
+  }
   const status = red ? 'low' : approximate || error >= (pooled ? 2.5 : 0.7) ? 'review' : 'close';
   const metric = red ? 'outside_covered_interval' : pooled ? 'green_mae' : 'sampled_mae';
   return {
@@ -3012,7 +3195,7 @@ function updateUI(){
  show('lightFields',m==='light');
  $('blockLabel').textContent=m==='light'?'色块宽度':'色块边长';
  $('block').setAttribute('aria-label',$('blockLabel').textContent);
- const notes={light:'保留气泡边缘，自动测量色块宽高。可能含有英文时请留空字数。',dark:'适合微信深色气泡。保留左右边框可帮助估算字数，数字混排可能导致错位。',green:'适合微信浅色界面的绿色气泡。若符号或空格有误，请核对原图。',red:'按浅色背景中的单个汉字试算。红笔盖住的笔画可能已经丢失。'};
+ const notes={light:'保留气泡边缘，自动测量色块宽高。可能含有英文时请留空字数。',dark:'自动比对多个采样位置。保留完整气泡，正文字号按气泡和网格估计。',green:'适合微信浅色界面的绿色气泡。若符号或空格有误，请核对原图。',red:'按浅色背景中的单个汉字试算。红笔盖住的笔画可能已经丢失。'};
  $('modeNote').textContent=notes[m]||(original?'请框选单行文字，或选择和图片相符的模式。':'自动检测气泡颜色与马赛克网格。适合单行中文聊天截图。');
  $('count').disabled=m==='red';if(m==='red')$('count').value=1;else if($('count').dataset.last==='red')$('count').value='';$('count').dataset.last=m;
  show('level',m==='red'||view===1);$('analyze').disabled=!original;
@@ -3086,7 +3269,7 @@ function finish(res){
  if(res.ink){
    show('inkDetails',true);
    $('inkDetails').open=!has;
-   $('inkValues').textContent='网格 '+res.cols+' 列 × '+res.rows+' 行　色块 '+res.block+' × '+res.blockY+' px\n底色 '+res.background+'　起点 ('+res.grid.origin.join(', ')+')\n每格变暗量，— 表示缺测\n'+res.ink.map(row=>row.map(v=>v===null?'—':v).join('  ')).join('\n');
+   $('inkValues').textContent='网格 '+res.cols+' 列 × '+res.rows+' 行　色块 '+res.block+' × '+res.blockY+' px\n底色 '+res.background+'　起点 ('+res.grid.origin.join(', ')+')'+(res.grid.offset?'　采样偏移 ('+res.grid.offset.join(', ')+') px':'')+'\n每格'+(lastMode==='dark'?'变亮':'变暗')+'量，— 表示缺测\n'+res.ink.map(row=>row.map(v=>v===null?'—':v).join('  ')).join('\n');
  }
  if(has&&res.uncertain?.length){
    show('uncertainty',true);$('uncertainty').textContent='存疑位置　'+res.masked+'　·　点带下划线的字核对备选';
@@ -3103,8 +3286,10 @@ function finish(res){
   const strong=res.status==='close';
   res.grade=lastMode==='red'?'低可信 · 单字推测':strong?'色块吻合':'需要复核';res.strong=strong;setGrade(res.grade,strong?'good':'warn');
   $('text').value=res.edited??res.text;idx=lastMode==='red'?0:-1;
-  $('note').textContent=(res.message||'')+(lastMode==='dark'&&!strong?' 适配程度偏低，半角数字、英文和缩放会使结果错位。':'');
+  $('note').textContent=(res.message||'')+(lastMode==='dark'&&!strong&&!res.uncertain?.length?' 请复核文字和选区，字号、混排及缩放可能影响结果。':'');
   let items=[names[lastMode],res.cols+' 列 × '+res.rows+' 行',(res.blockY?res.block+' × '+res.blockY:res.block)+' px 色块',(lastMode==='red'?'遮挡范围外均差 ':'色值平均绝对差 ')+Number(res.error).toFixed(2)+' / 255'];
+  if(res.fontSize)items.push('字宽 '+res.fontSize+' px');
+  if(res.maxError!=null)items.push('最大偏差 '+Number(res.maxError).toFixed(2));
   for(let v of items){let s=document.createElement('span');s.textContent=v;$('diagnostic').append(s)}
   renderLetters();renderPair()
  }

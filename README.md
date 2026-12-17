@@ -1,12 +1,14 @@
 # 微信马赛克文字识别与还原 · WeChat Mosaic
 
-**[试试浅色中英混排 →](https://enoughnow.github.io/wechat-mosaic/#light)**　·　[分析自己的截图](https://enoughnow.github.io/wechat-mosaic/)　·　[下载离线 HTML](https://github.com/enoughnow/wechat-mosaic/releases/download/v1.2.0/wechat-mosaic.html)　·　[WorkBuddy 技能包](#导入-workbuddy)　·　[安装 Codex Skill](#安装到-codex)　·　[命令行](#命令行)
+**[试试浅色中英混排 →](https://enoughnow.github.io/wechat-mosaic/#light)**　·　[分析自己的截图](https://enoughnow.github.io/wechat-mosaic/)　·　[下载离线 HTML](https://github.com/enoughnow/wechat-mosaic/releases/download/v1.3.0/wechat-mosaic.html)　·　[WorkBuddy 技能包](#导入-workbuddy)　·　[安装 Codex Skill](#安装到-codex)　·　[命令行](#命令行)
 
 微信截图打了马赛克，还能看出哪些字？点下面的图，在浏览器里跑一次真实比对。演示只用合成图片，无需登录或提供私人截图。
 
 <a href="https://enoughnow.github.io/wechat-mosaic/#green"><img src="docs/preview.png" alt="点击运行合成示例，对比微信马赛克色块与候选文字「明天去公园」" width="620"></a>
 
 上图是[绿色气泡](https://enoughnow.github.io/wechat-mosaic/#green)示例。也可以试试[深色气泡](https://enoughnow.github.io/wechat-mosaic/#demo)，点一个字查看其他可能。如果这个实验对你有帮助，欢迎在本页右上角点 **Star** 收藏。分享给朋友时，演示页的「复制演示链接」只会复制公开样例网址。
+
+**v1.3.0 更新**　深色气泡新增水平、垂直采样偏移搜索和末字边缘复核。可用[双消息合成图](tests/dark_pair.png)测试「全部分析」，或用[不同字号与位置的合成图](tests/dark_shift.png)核对结果。
 
 **候选不能证明原文。** 工具把候选文字重新打码，与截图逐格比对。多个字可能产生同样的色块，字形、网格起点和缩放也会影响结果。请只处理自己有权分析的图片。需要保护聊天内容时，建议裁掉敏感区域或用不透明色块完全覆盖，导出后再检查。
 
@@ -15,7 +17,7 @@
 1. 打开 [马赛克文字分析](https://enoughnow.github.io/wechat-mosaic/)，选择、拖入或粘贴一张原尺寸截图。支持浅色、深色、绿色气泡和红笔遮挡的单字，图片全程在本机处理。
 2. 选中一条消息，保留气泡左右边缘，点「开始分析」。检测出多个区域时可以点「全部分析」。
 3. 浅底图会分别测量色块宽高。需要手动修正时，在「浅色气泡」下展开「浅色选项」。可能夹有短英文时，保留默认字号、留空字数，可选填几个英文候选词。只有反色副本时可用「校正反色」。
-4. 点候选中的字查看备选。浅色模式用下划线标出近似字，英文按一个词显示。核对后可复制文字或保存对照图。对照图包含原始选区，分享前请检查。
+4. 点候选中的字查看备选。浅色与深色模式用下划线标出近似字，英文按一个词显示。核对后可复制文字或保存对照图。对照图包含原始选区，分享前请检查。
 
 **离线使用**　点击网页底部的「下载离线版 HTML」，或在仓库中下载 [docs/index.html](docs/index.html)，用新版 Edge 或 Chrome 直接打开即可。网页版包含所需数据，无需安装 Python、Node.js 或 Codex。
 
@@ -26,13 +28,15 @@
 | ![合成混排消息](tests/mix_app.png) | [这是app吗](https://enoughnow.github.io/wechat-mosaic/#light) | 半像素位置与中英混排 |
 | ![合成英文短词](tests/mix_code.png) | 今天写code了 | 词宽筛选，逐格核对 |
 | ![合成绿色消息](tests/green.png) | 明天去公园 | 18 px 网格，内置色块统计 |
+| ![深色双气泡](tests/dark_pair.png) | 今晚一起去看电影吗、下班了吗 | 两排色块，垂直采样偏移半像素 |
+| ![不同深色采样位置](tests/dark_shift.png) | 明天见、明天见、今天晚上吃什么 | 21 与 14 px 正文，不同方向的采样偏移 |
 | ![合成深色消息](tests/sample.png) | 周六一起去吃饭吗 | 13.5 px 网格，Windows DirectWrite |
 
 以上图片均为合成测试数据。示例通过同一套比对程序运行，误差无法换算成识别正确率。
 
 ## 导入 WorkBuddy
 
-下载 [WorkBuddy 专用 ZIP（v1.2.0）](https://github.com/enoughnow/wechat-mosaic/releases/download/v1.2.0/wechat-mosaic.zip)。在 WorkBuddy 技能管理页选择「导入技能」和「选择 ZIP 文件」，直接导入压缩包。导入后新建对话，附原尺寸截图，要求按顺序列出候选和存疑位置。脚本依赖与下方命令行相同。浏览器版可独立运行。
+下载 [WorkBuddy 专用 ZIP（v1.3.0）](https://github.com/enoughnow/wechat-mosaic/releases/download/v1.3.0/wechat-mosaic.zip)。在 WorkBuddy 技能管理页选择「导入技能」和「选择 ZIP 文件」，直接导入压缩包。导入后新建对话，附原尺寸截图，要求按顺序列出候选和存疑位置。脚本依赖与下方命令行相同。浏览器版可独立运行。
 
 ## 安装到 Codex
 
@@ -66,6 +70,7 @@ python3 -B "$skill/scripts/recognize.py" "$skill/tests/green.png"
 在仓库目录运行。建议优先用未缩放的 PNG，框选时保留完整的一行和气泡两侧。
 
 ```sh
+python -B scripts/recognize.py tests/dark_pair.png tests/dark_shift.png
 python -B scripts/recognize.py tests/light.png tests/mix_app.png tests/green.png
 python -B scripts/recognize.py --mode light --block 9 --block-y 8 tests/rect.png
 python -B scripts/recognize.py --mode light --term code tests/mix_code.png
@@ -89,7 +94,9 @@ python -B scripts/recognize.py "第一张.png" "第二张.png"
 
 脚本通过标准输出返回 UTF-8 JSON。每张图的 `rows` 包含选区 `box`、模式 `mode`、候选 `text` 和状态 `status`。匹配成功时可查看 `grid`、`model`、逐位置备选 `charOptions`、误差 `error` 和计算方式 `metric`。输入出错时退出码非零，其他图片仍会继续分析。没有匹配时 `text` 为 `null`。
 
-浅色结果中，`ink` 是各格相对底色的变暗量，`masked` 用 □ 标注存疑字，`uncertain` 列出对应位置与备选。英文词整体计一位。实测只剩一排时，程序保留网格数据，不猜写整句。
+深色模式会按气泡高度与留白估计正文字宽，昵称字号不能代表正文。输出包含 `fontSize`、色块起点 `grid.origin`、采样偏移 `grid.offset` 和最大通道偏差 `maxError`。13.5 px 网格中，相同的格距也可能有不同的采样位置。算法分别搜索水平和垂直方向的偏移，检查末字边缘是否被裁切，并比较不同采样位置下的近似解。
+
+深色和浅色结果中，`ink` 分别表示各格相对底色的变亮量与变暗量，`masked` 用 □ 标注存疑字，`uncertain` 列出对应位置与备选。英文词整体计一位。实测只剩一排时，程序保留网格数据，不猜写整句。
 
 | 状态 | 如何使用 |
 | --- | --- |
@@ -113,7 +120,7 @@ python -B scripts/recognize.py "第一张.png" "第二张.png"
 python -B tests/test_skill.py -v
 ```
 
-测试覆盖浅色气泡、矩形色块、反色图、残缺边缘、中英混排、信息不足、合成绿色气泡、重复气泡、红笔单字、空白对照、越界选区、部分输入失败及 Windows 深色样例。仓库包含 6,016 个字符及其频率、绿色模型聚合数据和六张合成样例。网页版内嵌固定字号的字形灰度采样和色块统计。仓库没有真实聊天截图、字体安装文件或预编译 DLL。
+测试覆盖深色半像素偏移、浅色气泡、矩形色块、反色图、残缺边缘、中英混排、信息不足、合成绿色气泡、重复气泡、红笔单字、空白对照、越界选区、部分输入失败及 Windows 深色样例。仓库包含 6,016 个字符及其频率、绿色模型聚合数据和八张合成样例。网页版内嵌固定字号的字形灰度采样和色块统计。仓库没有真实聊天截图、字体安装文件或预编译 DLL。
 
 网页由 GitHub Pages 从 `main` 分支的 `docs/` 目录发布。`index.html` 包含界面、比对算法和压缩数据。`preview.png` 是合成分享图，`sitemap.xml` 列出公开主页，同目录的校验文本用于 [IndexNow](https://www.indexnow.org/documentation) 验证页面路径。
 
