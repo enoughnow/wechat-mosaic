@@ -1,15 +1,25 @@
-# 微信马赛克文字比对 · wechat-mosaic
+# 马赛克文字识别与还原工具 · WeChat Mosaic
 
-一个可在本地运行的 Codex Skill。输入微信截图，逐条输出与马赛克色块接近的中文候选、备选字和误差。也可以直接用命令行运行。
+**[打开在线工具 →](https://enoughnow.github.io/wechat-mosaic/)**　·　[安装 Codex Skill](#安装到-codex)　·　[命令行](#命令行)　·　[作者 enoughnow](https://github.com/enoughnow)
+
+微信截图里的马赛克能还原出哪些字？把截图拖进浏览器，工具会把可能的文字重新打码，与原图的色块逐格比对，给出候选、备选字和误差。支持深色气泡、绿色气泡和红笔遮挡的单字。图片在本机处理，无需登录。
 
 **候选不能证明原文。** 字形、网格起点和缩放稍有变化，结果就可能不同。请只处理自己有权分析的图片。需要保护聊天内容时，建议裁掉敏感区域或用不透明色块完全覆盖，导出后再检查。
+
+## 网页版
+
+1. 打开 [马赛克文字分析](https://enoughnow.github.io/wechat-mosaic/)，点「试用示例」即可体验。也可以选择、拖入或粘贴一张原尺寸截图。
+2. 选中一条消息，保留气泡左右边缘，点「开始分析」。检测出多个区域时可以点「全部分析」。
+3. 点候选中的字查看备选，核对后复制文字或保存对照图。对照图包含原始选区，分享前请检查。
+
+**离线使用**　点击网页底部的「下载离线版 HTML」，或在仓库中下载 [docs/index.html](docs/index.html)，用新版 Edge 或 Chrome 直接打开即可。网页版包含所需数据，无需安装 Python、Node.js 或 Codex。
 
 | 合成测试图 | 样例候选 | 匹配方式 |
 | --- | --- | --- |
 | ![合成绿色消息](tests/green.png) | 明天去公园 | 18 px 网格，内置色块统计 |
 | ![合成深色消息](tests/sample.png) | 周六一起去吃饭吗 | 13.5 px 网格，Windows DirectWrite |
 
-两张图片均为合成测试数据，只用于检查程序能否正常运行。
+两张图片均为合成测试数据，只用于检查程序能否正常运行。下文的环境要求和安装步骤适用于 Codex 与命令行。
 
 ## 安装到 Codex
 
@@ -80,7 +90,9 @@ python -B scripts/recognize.py "第一张.png" "第二张.png"
 python -B tests/test_skill.py -v
 ```
 
-测试覆盖合成绿色气泡、重复气泡、红笔单字、空白对照、越界选区、部分输入失败及 Windows 深色样例。仓库包含 6,016 个字符及其频率、绿色模型聚合数据和两个合成样例。无聊天原图、系统字体、完整字体位图或预编译 DLL。
+测试覆盖合成绿色气泡、重复气泡、红笔单字、空白对照、越界选区、部分输入失败及 Windows 深色样例。仓库包含 6,016 个字符及其频率、绿色模型聚合数据和两个合成样例。网页版内嵌固定字号的字形灰度采样和色块统计。仓库没有真实聊天截图、字体安装文件或预编译 DLL。
+
+网页由 GitHub Pages 从 `main` 分支的 `docs/` 目录发布。`index.html` 包含界面、比对算法和压缩数据。`preview.png` 是合成分享图，`sitemap.xml` 列出公开主页，同目录的校验文本用于 [IndexNow](https://www.indexnow.org/documentation) 验证页面路径。
 
 字符和词频数据由 [jieba 0.42.1](https://github.com/fxsjy/jieba) 的 `dict.txt` 聚合而来，见 [jieba 的 MIT 声明](scripts/data/jieba-LICENSE.txt)。如需重建统计表，请从仓库根目录执行下面的命令，替换成本机的词典与已授权字体路径。默认输出位于根目录，原表在 `scripts/data/`。构建依赖见 [build_green.py](tools/build_green.py)，普通使用无需安装。
 

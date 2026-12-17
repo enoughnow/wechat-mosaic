@@ -21,3 +21,4 @@ node_modules/
 *.dll
 *.exe
 !tests/green.png
+!docs/preview.png

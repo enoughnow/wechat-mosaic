@@ -2,3 +2,4 @@
 *.gz binary
 *.png binary
 scripts/data/*.json -diff
+docs/index.html text eol=lf -diff
