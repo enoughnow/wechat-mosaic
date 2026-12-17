@@ -1,0 +1,92 @@
+# 微信马赛克文字比对 · wechat-mosaic
+
+一个可在本地运行的 Codex Skill。输入微信截图，逐条输出与马赛克色块接近的中文候选、备选字和误差。也可以直接用命令行运行。
+
+**候选不能证明原文。** 字形、网格起点和缩放稍有变化，结果就可能不同。请只处理自己有权分析的图片。需要保护聊天内容时，建议裁掉敏感区域或用不透明色块完全覆盖，导出后再检查。
+
+| 合成测试图 | 样例候选 | 匹配方式 |
+| --- | --- | --- |
+| ![合成绿色消息](tests/green.png) | 明天去公园 | 18 px 网格，内置色块统计 |
+| ![合成深色消息](tests/sample.png) | 周六一起去吃饭吗 | 13.5 px 网格，Windows DirectWrite |
+
+两张图片均为合成测试数据，只用于检查程序能否正常运行。
+
+## 安装到 Codex
+
+准备 Git、Python 3.10+、Node.js 18+。优先使用带有 Microsoft YaHei UI 的 Windows 环境。运行时只需要 Python 包 Pillow，Node.js 侧只用内置模块。
+
+在 Windows PowerShell 中执行以下命令。设置了 `CODEX_HOME` 时请使用对应的技能目录。
+
+```powershell
+$root = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+$skill = Join-Path $root 'skills/wechat-mosaic'
+git clone https://github.com/enoughnow/wechat-mosaic.git $skill
+python -m pip install -r (Join-Path $skill 'requirements.txt')
+python -B (Join-Path $skill 'scripts/recognize.py') (Join-Path $skill 'tests/green.png')
+```
+
+macOS 或 Linux 可用以下命令。建议在 Codex 使用的 Python 环境内安装依赖。
+
+```sh
+skill="${CODEX_HOME:-$HOME/.codex}/skills/wechat-mosaic"
+git clone https://github.com/enoughnow/wechat-mosaic.git "$skill"
+python3 -m pip install -r "$skill/requirements.txt"
+python3 -B "$skill/scripts/recognize.py" "$skill/tests/green.png"
+```
+
+新开 Codex 对话，附一张原尺寸截图，输入以下内容。如技能列表尚未刷新，重启 Codex 后再试。
+
+> $wechat-mosaic 按顺序分析截图里的打码消息，保留原有错别字，不确定的字用 □ 标出。
+
+## 命令行
+
+在仓库目录运行。建议优先用未缩放的 PNG，框选时保留完整的一行和气泡两侧。
+
+```sh
+python -B scripts/recognize.py tests/green.png
+python -B scripts/recognize.py --mode dark --rect 72,60,235,67 --block 13.5 --count 8 tests/sample.png
+python -B scripts/recognize.py --mode red "单字.png"
+python -B scripts/recognize.py "第一张.png" "第二张.png"
+```
+
+| 参数 | 含义 |
+| --- | --- |
+| `--mode auto\|dark\|green\|red` | 默认自动定位，最多返回 25 个区域。可指定深色、绿色或红笔单字。 |
+| `--rect X,Y,W,H` | 原图左上角为原点，按像素指定横坐标、纵坐标、宽、高。每次指定一个选区。 |
+| `--count N` | 预估字数。留空时自动判断，批量输入会共用该值。 |
+| `--block B` | 色块边长，默认自动估计。深色常见 9 或 13.5，绿色常见 9、13.5 或 18。 |
+| `--font FILE` | 指定本地中文字体文件，使用 Pillow 近似渲染。 |
+
+脚本通过标准输出返回 UTF-8 JSON。每张图的 `rows` 包含选区 `box`、模式 `mode`、候选 `text` 和状态 `status`。匹配成功时可查看 `grid`、`model`、逐位置备选 `charOptions`、误差 `error` 和计算方式 `metric`。输入出错时退出码非零，其他图片仍会继续分析。没有匹配时 `text` 为 `null`。
+
+| 状态 | 如何使用 |
+| --- | --- |
+| `close` | 模拟色块接近观测值。仍需考虑多个字形给出相似结果的可能。 |
+| `review` | 字形或网格匹配较弱。检查选区、字号和中英文混排。 |
+| `low` | 红笔遮挡下的单字假设。完全覆盖处的原笔画不可读。 |
+| `unmatched` / `error` | 缺少可靠匹配或运行失败，检查 `note` 或图片级 `error`。 |
+
+## 原理和边界
+
+- 按原始像素上的连续色块定位单行消息。深色模型模拟每格 9 × 9 采样，联合计算跨字色块的贡献，用动态规划搜索序列，再拟合偏移并逐字替换验证。21 px 深色模型额外尝试夹一位半角数字。
+- 18 px 绿色模型使用两种渲染配置的 3 × 3 聚合色值及常见二字词频。该模式无需本机中文字体。其他模式优先在 Windows 上调用系统 DirectWrite 临时生成字模。macOS、Linux 或自选字体使用近似渲染，与原截图字体不符时可能无法识别。
+- 红笔模式只尝试浅底上的单字。根据红绿通道之差估算被覆盖的范围，约束候选的深色量。其误差按超出该范围的部分计算，与普通通道均差不能直接比较。误差不代表正确率。
+- 多行、连续数字、英文、表情、过度压缩、缩放或反复涂抹可能导致误匹配。工具不处理头像或照片。
+- 识别脚本本地运行，无需浏览器和云端接口。不会把截图发往外部服务或主动写出识别记录。终端和对话客户端可能各自保留输出。
+
+## 测试与数据
+
+```sh
+python -B tests/test_skill.py -v
+```
+
+测试覆盖合成绿色气泡、重复气泡、红笔单字、空白对照、越界选区、部分输入失败及 Windows 深色样例。仓库包含 6,016 个字符及其频率、绿色模型聚合数据和两个合成样例。无聊天原图、系统字体、完整字体位图或预编译 DLL。
+
+字符和词频数据由 [jieba 0.42.1](https://github.com/fxsjy/jieba) 的 `dict.txt` 聚合而来，见 [jieba 的 MIT 声明](scripts/data/jieba-LICENSE.txt)。如需重建统计表，请从仓库根目录执行下面的命令，替换成本机的词典与已授权字体路径。默认输出位于根目录，原表在 `scripts/data/`。构建依赖见 [build_green.py](tools/build_green.py)，普通使用无需安装。
+
+```sh
+python tools/build_chars.py dict.txt chars.json
+python tools/build_green.py --lexicon chars.json --dict dict.txt --medium medium.otf --regular regular.otf --out green.bin.gz
+```
+
+绿色统计表以苹方简体的中等和常规字重为参考，字体版本或栅格化引擎不同会改变数值。
