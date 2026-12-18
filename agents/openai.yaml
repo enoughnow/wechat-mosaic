@@ -1,4 +1,4 @@
 interface:
   display_name: "微信马赛克文字比对"
-  short_description: "离线比对微信浅色、深色和绿色气泡中的马赛克文字，支持短英文混排"
-  default_prompt: "用 $wechat-mosaic 分析这张微信截图，自动测量色块宽高，逐条列出候选文字并标记有歧义的位置。"
+  short_description: "离线比对微信马赛克文字，支持多行气泡、深色通知卡片和中英数字混排"
+  default_prompt: "用 $wechat-mosaic 分析这张微信截图，自动定位打码文字，逐条列出候选，保留换行、数字和空格并标记存疑位置。"

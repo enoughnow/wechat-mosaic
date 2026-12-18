@@ -61,7 +61,7 @@ module.exports = function light(raw, w, h, opts) {
   const hits = [];
   for (const a of groups) {
     if (hits.length >= 25) break;
-    if (a.lines.length < 4 || a.r - a.l < 15 || a.r - a.l > 1050 || a.end - a.top > 48) continue;
+    if (a.lines.length < 4 || a.r - a.l < 15 || a.end - a.top > 48) continue;
     const runs = a.lines.flatMap((t) => t.row);
     const bw = opts.block || vote(runs.map((z) => z.r - z.l).filter((x) => x >= 6 && x <= 14));
     if (!Number.isInteger(bw) || bw < 6 || bw > 14) continue;
@@ -136,7 +136,7 @@ module.exports = function light(raw, w, h, opts) {
     }
     const xg = edgeL,
       cols = (edgeR - xg) / bw;
-    if (cols < 2 || cols > 150) continue;
+    if (cols < 2) continue;
     // Require several genuine horizontal colour changes, at the same y,
     // across adjacent columns. A single uncovered line must not split a row.
     const edges = [];

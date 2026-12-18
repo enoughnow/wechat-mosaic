@@ -52,6 +52,24 @@ def crop(raster, x, y, width, height):
 
 
 def generate(key, render):
+    # The start of each Latin glyph is quantized after adding the unrounded
+    # design advances. Four subpixel phases are shared with the CJK tail.
+    if key in ("e1", "e3", "e5", "e7"):
+        return crop(render(LEXICON, 21, 4+int(key[1])/8, 23), 4, 3, 22, 27)
+    if key in ("latin21", "latin14", "latin21e"):
+        from advances import advances
+        letters = "".join(chr(i) for i in range(32, 127))
+        f = int(key[5:7])
+        steps = 8 if key.endswith("e") else 4
+        y, x0, y0, w, h = (23, 4, 3, 24, 27) if f == 21 else (18, 3, 5, 17, 16)
+        return struct.pack("<95f", *advances(letters, f)) + b"".join(
+            crop(render(letters, f, 4 + q / steps, y), x0, y0, w, h) for q in range(steps)
+        )
+    if key in ("tail21a", "tail21b", "tail14b", "tail14d"):
+        f, q = int(key[4:6]), ord(key[-1]) - ord("a")
+        if f == 21:
+            return crop(render(LEXICON, f, 4 + q / 4, 23), 4, 3, 22, 27)
+        return crop(render(LEXICON, f, 4 + q / 4, 18), 3, 5, 16, 16)
     if key == "latin":
         from advances import advances
         letters = "".join(chr(i) for i in range(32, 127))
@@ -60,6 +78,28 @@ def generate(key, render):
         )
     if key in ("raw12", "raw13", "raw14H"):
         return crop(render(LEXICON, int(key[3:5]), 4.5 if key.endswith("H") else 4, 18), 3, 5, 16, 16)
+    if key == "cardmarks":
+        # Proportional UI punctuation centered on the ink of its full-width
+        # counterpart. Derive the bearing for each font, rather than forcing
+        # all opening marks to the same pixel offset.
+        import unicodedata
+        from dwrite import _texture, _LEVELS
+        marks = "".join(c for c in LEXICON if unicodedata.category(c).startswith("P"))
+        data = bytearray()
+        for x in (4, 4.5):
+            ui = crop(render(marks, 21, x, 23), 4, 3, 22, 27)
+            body = crop(_texture(marks, 21, x, 23, 32, 32, "Microsoft YaHei",
+                                 400, 4, 2, False).translate(_LEVELS), 4, 3, 22, 27)
+            def center(glyph):
+                return sum(i % 22 * v for i, v in enumerate(glyph)) / max(1, sum(glyph))
+            for j, c in enumerate(marks):
+                part = slice(j*594, (j+1)*594)
+                shift = round(center(body[part]) - center(ui[part]))
+                data.extend(struct.pack("<H", LEXICON.index(c)))
+                data.extend(ui[j*594+i-shift] if 0 <= i % 22-shift < 22 else 0 for i in range(594))
+        return data
+    if key in ("card21", "card21h"):
+        return crop(render(LEXICON, 21, 4 if key == "card21" else 4.5, 23), 4, 3, 22, 27)
     if key == "raw14":
         return crop(render(LEXICON, 14, 4, 18), 3, 5, 16, 16)
     if key == "rawD":
@@ -90,6 +130,13 @@ def main(key, file=""):
     if not file and sys.platform == "win32":
         from dwrite import render
         try:
+            if key in ("card21", "card21h"):
+                # The non-UI family has different punctuation bearings.
+                from dwrite import _texture, _LEVELS
+                def card(chars, size, x, y):
+                    return _texture(chars, size, x, y, 32, 32, "Microsoft YaHei",
+                                    400, 4, 2, False).translate(_LEVELS)
+                return b"D" + generate(key, card)
             return b"D" + generate(key, render)
         except (OSError, RuntimeError) as exc:
             print(f"DirectWrite: {exc}", file=sys.stderr)

@@ -32,3 +32,8 @@ node_modules/
 !tests/adaptive_green.png
 !tests/adaptive_scale.png
 !tests/adaptive_canvas.png
+!tests/dark_card.png
+!tests/dark_runs.png
+!tests/dark_lines.png
+!tests/dark_word14.png
+!tests/dark_word21.png

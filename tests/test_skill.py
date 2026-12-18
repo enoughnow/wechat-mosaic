@@ -47,6 +47,36 @@ def run(*args, code=0):
 
 
 class RecognitionTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite")
+    def test_dark_notification_and_punctuation(self):
+        item, = run(ROOT / "tests/dark_card.png")
+        row, = item["rows"]
+        self.assertEqual(row["surface"], "card")
+        self.assertEqual(row["status"], "review")
+        self.assertGreaterEqual(row["alignedLines"], 2)
+        self.assertEqual(row["text"], "你已加入“读书会”和“创作社”")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite")
+    def test_dark_unprompted_runs(self):
+        cases = {"dark_word14": "Python可以用来写脚本", "dark_word21": "今天用app看天气",
+                 "dark_runs": "36人一起 出发后用app签到"}
+        items = run(*(ROOT / "tests" / (key + ".png") for key in cases))
+        self.assertEqual(len(items), len(cases))
+        for item, expected in zip(items, cases.values()):
+            row, = item["rows"]
+            self.assertEqual(row["text"], expected)
+            self.assertEqual("".join(p["text"] for p in row["segments"]), expected)
+            self.assertEqual(row["status"], "review")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DirectWrite")
+    def test_dark_paragraph(self):
+        item, = run(ROOT / "tests/dark_lines.png")
+        a, b = item["rows"]
+        self.assertEqual((a["text"], b["text"]), ("下午五点一起去公园", "记得带水"))
+        self.assertEqual(a["messageIndex"], b["messageIndex"])
+        self.assertEqual((a["lineIndex"], b["lineIndex"]), (1, 2))
+        self.assertEqual(a["sourceBox"], b["sourceBox"])
+
     @unittest.skipUnless(sys.platform == "win32", "Windows local fonts")
     def test_adaptive_fonts_and_tiles(self):
         names = ["adaptive_dark", "adaptive_green", "adaptive_scale", "adaptive_canvas"]

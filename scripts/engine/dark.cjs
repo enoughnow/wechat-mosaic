@@ -20,11 +20,41 @@ function solveDark(data, dict, progress) {
       : r >= 34 && r < 238 && Math.abs(r - g) < 6 && Math.abs(r - b) < 9;
   }
   if (data.mode === 'light') return lightFit(data, dict, report);
+  const bad = { message: '没定位到单行马赛克。请框住一条完整气泡，保留四周边缘。' };
+  const card = rect.card;
+  if (card) {
+    const raw = dict.card21;
+    const { n, start, xg, yg, cols, rows } = card;
+    const gw = 22,
+      gh = 27,
+      N = chars.length;
+    if (raw?.length !== N * gw * gh || !data.canMix?.())
+      return { message: '卡片字形需 Windows 原生渲染。' };
+    return sample({
+      small: false,
+      f: 21,
+      step: 1.5,
+      B: 13.5,
+      base: yg + 20,
+      raw,
+      gw,
+      gh,
+      N,
+      n,
+      start,
+      xg,
+      yg,
+      cols,
+      rows,
+      spanStart: start,
+      spanWidth: n * 21,
+      val: (x, y) => img[at(x, y)] - 47,
+    });
+  }
   const X0 = clip(Math.round(rect.x), 0, W - 1),
     X1 = clip(Math.round(rect.x + rect.w), 1, W),
     Y0 = clip(Math.round(rect.y), 0, H - 1),
     Y1 = clip(Math.round(rect.y + rect.h), 1, H);
-  const bad = { message: '没定位到单行马赛克。请框住一条完整气泡，保留四周边缘。' };
   if (X1 - X0 < 8 || Y1 - Y0 < 4) return bad;
   report(0.01, '定位气泡与色块网格');
   // Only long nearly flat spans can vote for the centre of a mosaic.
@@ -143,7 +173,7 @@ function solveDark(data, dict, progress) {
     return { message: '未匹配到内置字号和网格。请保留完整气泡，使用原始大小的截图。' };
   const N = Math.min(chars.length, Math.floor(raw.length / (gw * gh))),
     n = Math.round(data.count || (R - L - 24 * step) / f);
-  if (n < 1 || n > 64 || N < 1 || n * f > R - L + f) return bad;
+  if (n < 1 || N < 1 || n * f > R - L + f) return bad;
   const start =
     !green && Math.abs(R - L - n * f - 24 * step) <= 3
       ? R - n * f - 24 * step + (small ? 12 : 17)
@@ -176,74 +206,17 @@ function solveDark(data, dict, progress) {
     }
     return pos;
   }
-  let xg = phase(hx, L + 4, R - 3, start),
+  // Do not derive the observed extent from the rounded full-width count.
+  // The tail of variable-width text can reach into one more measured column.
+  const autoWidth = !green && !data.count && data.canMix?.() && R - L - 24 * step !== f * n;
+  const spanStart = autoWidth ? textLeft : start;
+  const spanWidth = autoWidth ? R - L - 24 * step : f * n;
+  let xg = phase(hx, L + 4, R - 3, spanStart),
     yg = phase(hy, top + 4, bottom - 3, base - (small ? 12 : 17));
-  let cols = Math.ceil((start + f * n - xg) / B),
+  let cols = Math.ceil((spanStart + spanWidth - xg) / B),
     rows = Math.ceil((base + 2 - yg) / B);
   if (cols < 1 || rows < 1 || rows > 4) return bad;
-  const levels = green
-    ? [242, 157, 159].map((bg) =>
-        Array.from(
-          { length: 9 },
-          (_, i) => bg - (bg ** 1.41 + ((22.85 ** 1.41 - bg ** 1.41) * i) / 8) ** (1 / 1.41),
-        ),
-      )
-    : [
-        [0, 56, 82, 102, 121, 137, 151, 165, 178],
-        [0, 57, 83, 105, 123, 139, 154, 167, 181],
-      ];
-  const C = levels.length,
-    K = rows * C,
-    size = cols * K;
-  const obs = new Float64Array(size),
-    valid = new Uint8Array(size);
-  let good = 0;
-  // Prefer a flat horizontal run on the inner edge of the first and last rows.
-  for (let c = 0; c < cols; c++)
-    for (let r = 0; r < rows; r++) {
-      const i = c * K + r * C;
-      let x1 = Math.max(0, Math.ceil(xg + B * c)),
-        x2 = Math.min(W, Math.ceil(xg + B * (c + 1)));
-      let y1 = Math.max(0, Math.ceil(yg + B * r)),
-        y2 = Math.min(H, Math.ceil(yg + B * (r + 1)));
-      let best = -1,
-        j = 0,
-        damaged = false;
-      for (let y = y1; y < y2; y++) {
-        const dist = Math.abs(y - (base - (small ? 5 : 8)));
-        for (let x = x1; x < x2; ) {
-          const x0 = x++,
-            p = at(x0, y),
-            v = val(x0, y);
-          while (
-            x < x2 &&
-            img[at(x, y)] === img[p] &&
-            img[at(x, y) + 1] === img[p + 1] &&
-            img[at(x, y) + 2] === img[p + 2]
-          )
-            x++;
-          if (v >= (green ? 191 : 102) && x - x0 <= 6) damaged = true;
-          if (v < 0 || v >= (green ? 201 : 163) || x - x0 < B * 0.4) continue;
-          const weight = x - x0 - 0.05 * dist + (v > 0 ? B : 0) + Math.min(1, v / 50);
-          if (weight > best) {
-            best = weight;
-            j = p;
-          }
-        }
-      }
-      if (best <= 0 || damaged) continue;
-      for (let ch = 0; ch < C; ch++) {
-        const value = green
-          ? [242, 157, 159][ch] - img[j + [1, 0, 2][ch]]
-          : img[j + 2 * ch] - 47 - ch;
-        valid[i + ch] = 1;
-        obs[i + ch] = Math.max(value, 0);
-        good++;
-      }
-    }
-  if (good < Math.max(2, size * 0.45)) return bad;
-  return fit(data, dict, report, {
-    green,
+  return sample({
     small,
     f,
     step,
@@ -259,16 +232,189 @@ function solveDark(data, dict, progress) {
     yg,
     cols,
     rows,
-    levels,
-    C,
-    K,
-    size,
-    obs,
-    valid,
-    good,
+    spanStart,
+    spanWidth,
+    val,
     L,
     R,
   });
+  function sample({
+    small,
+    f,
+    step,
+    B,
+    base,
+    raw,
+    gw,
+    gh,
+    N,
+    n,
+    start,
+    xg,
+    yg,
+    cols,
+    rows,
+    spanStart,
+    spanWidth,
+    val,
+    L,
+    R,
+  }) {
+    const levels = green
+      ? [242, 157, 159].map((bg) =>
+          Array.from(
+            { length: 9 },
+            (_, i) => bg - (bg ** 1.41 + ((22.85 ** 1.41 - bg ** 1.41) * i) / 8) ** (1 / 1.41),
+          ),
+        )
+      : [
+          [0, 56, 82, 102, 121, 137, 151, 165, 178],
+          [0, 57, 83, 105, 123, 139, 154, 167, 181],
+        ];
+    const C = levels.length,
+      K = rows * C,
+      size = cols * K;
+    const obs = new Float64Array(size),
+      valid = new Uint8Array(size);
+    let good = 0;
+    // A short bright stroke can survive just outside the mosaic brush.
+    // Count only repeated, flat RGB spans on adjacent scan lines. Neither a
+    // bright fragment nor an unpainted background is a replacement tile.
+    const retained = [];
+    function stableTile(x1, y1, x2, y2) {
+      const width = x2 - x1,
+        height = y2 - y1;
+      if (width < B * 0.75 || height < B * 0.75) return;
+      const colors = new Map();
+      for (let y = y1; y < y2; y++) {
+        for (let x = x1; x < x2; ) {
+          const start = x++,
+            p = at(start, y),
+            rgb = (img[p] << 16) | (img[p + 1] << 8) | img[p + 2];
+          while (
+            x < x2 &&
+            img[at(x, y)] === img[p] &&
+            img[at(x, y) + 1] === img[p + 1] &&
+            img[at(x, y) + 2] === img[p + 2]
+          )
+            x++;
+          const run = x - start;
+          if (run < 0.6 * width || !bubble(start, y) || val(start, y) <= 0 || val(start, y) >= 163)
+            continue;
+          let band = colors.get(rgb);
+          if (!band || band.end !== y - 1) {
+            band = { p, area: 0, lines: 0 };
+            colors.set(rgb, band);
+          }
+          band.area += run;
+          band.end = y;
+          band.lines++;
+          if (
+            band.lines >= Math.max(3, Math.ceil(height * 0.55)) &&
+            band.area >= width * height * 0.55
+          )
+            return band.p;
+        }
+      }
+    }
+    // Prefer a flat horizontal run on the inner edge of the first and last rows.
+    for (let c = 0; c < cols; c++)
+      for (let r = 0; r < rows; r++) {
+        const i = c * K + r * C;
+        let x1 = Math.max(0, Math.ceil(xg + B * c)),
+          x2 = Math.min(W, Math.ceil(xg + B * (c + 1)));
+        let y1 = Math.max(0, Math.ceil(yg + B * r)),
+          y2 = Math.min(H, Math.ceil(yg + B * (r + 1)));
+        let best = -1,
+          j = 0,
+          damaged = false;
+        for (let y = y1; y < y2; y++) {
+          const dist = Math.abs(y - (base - (small ? 5 : 8)));
+          for (let x = x1; x < x2; ) {
+            const x0 = x++,
+              p = at(x0, y),
+              v = val(x0, y);
+            while (
+              x < x2 &&
+              img[at(x, y)] === img[p] &&
+              img[at(x, y) + 1] === img[p + 1] &&
+              img[at(x, y) + 2] === img[p + 2]
+            )
+              x++;
+            if (v >= (green ? 191 : 102) && x - x0 <= 6) damaged = true;
+            // A narrow, still-flat portion of a terminal tile is evidence too.
+            const edge = !green && (c === 0 || c === cols - 1);
+            const minimum = edge ? Math.max(3, Math.floor(B * 0.25)) : B * 0.4;
+            if (v < 0 || v >= (green ? 201 : 163) || x - x0 < minimum) continue;
+            const weight = x - x0 - 0.05 * dist + (v > 0 ? B : 0) + Math.min(1, v / 50);
+            if (weight > best) {
+              best = weight;
+              j = p;
+            }
+          }
+        }
+        if (best <= 0) continue;
+        if (damaged) {
+          if (green) continue;
+          const sample = stableTile(x1, y1, x2, y2);
+          if (sample === undefined) continue;
+          j = sample;
+          retained.push({ column: c + 1, row: r + 1, ink: img[j] - 47 });
+        }
+        for (let ch = 0; ch < C; ch++) {
+          const value = green
+            ? [242, 157, 159][ch] - img[j + [1, 0, 2][ch]]
+            : img[j + 2 * ch] - 47 - ch;
+          valid[i + ch] = 1;
+          obs[i + ch] = Math.max(value, 0);
+          good++;
+        }
+      }
+    // A fractional lattice can project a terminal column that starts
+    // entirely beyond the last painted pixel. A bare gutter there is not
+    // a measured zero. Keep every column with actual tile evidence.
+    if (
+      !green &&
+      cols > 1 &&
+      Math.ceil(xg + (cols - 1) * B) >= Math.ceil(spanStart + spanWidth) &&
+      !obs.subarray(size - K).some((v) => v > 0)
+    ) {
+      for (let k = size - K; k < size; k++) {
+        good -= valid[k];
+        valid[k] = 0;
+      }
+    }
+    if (good < Math.max(2, size * 0.45)) return bad;
+    const result = fit(data, dict, report, {
+      green,
+      small,
+      f,
+      step,
+      B,
+      base,
+      raw,
+      gw,
+      gh,
+      N,
+      n,
+      start,
+      xg,
+      yg,
+      cols,
+      rows,
+      levels,
+      C,
+      K,
+      size,
+      obs,
+      valid,
+      good,
+      L,
+      R,
+    });
+    if (result.sampling && retained.length) result.sampling.retained = retained;
+    return result;
+  }
 }
 
 function lightFit(data, dict, report) {
@@ -415,13 +561,19 @@ function fit(
       // At 150% the baseline starts at a half pixel. The last antialiased
       // column sometimes belongs to the bubble even though the first does not.
       const list = [];
-      for (let c = 0; c < cols; c++) {
+      const relative = i * f - offset - shiftX;
+      const first = Math.max(0, Math.floor((relative - nx * step) / B));
+      const stop = Math.min(cols, Math.ceil((relative + width) / B));
+      for (let c = first; c < stop; c++) {
         const xs = [];
         const ix = shiftX + c * B - i * f + offset;
         for (let t = 0; t <= nx; t++) {
           const x = Math.floor(ix + t * step);
           xs.push(
-            x >= 0 && x < width && (i > 0 || x > 0) && (i + 1 < nSlots || keepEdge || x < width - 1)
+            x >= 0 &&
+              x < width &&
+              (data.rect?.card || i > 0 || x > 0) &&
+              (i + 1 < nSlots || keepEdge || x < width - 1)
               ? x
               : -1,
           );
@@ -432,9 +584,15 @@ function fit(
     });
   const gx = layout();
   if (gx.some((g) => !g.len)) return bad;
+  // The working set depends on the measured rows, channels and overlaps.
+  // Five float32 coefficients per sample per glyph for a full pass.
+  const passBytes = gx.reduce((sum, g) => sum + g.len, 0) * N * 20;
+  if (passBytes > 512 * 1024 * 1024)
+    return { message: '当前网格的字形采样超出内存预算，请分段选取。' };
   // A glyph projects only onto neighbouring columns. Store the four bilinear
   // coefficients per covered colour sample to reuse for many grid phases.
-  function basis(dy, gx = layout(), raw = dict.raw, N = prior.length, digit = false, width = gw) {
+  function basis(dy, gx = layout(), raw = dict.raw, N = prior.length, digit = 0, width = gw) {
+    // digit is the alphabet size for a non-CJK variable slot, zero for CJK.
     const Y = new Float32Array(N * width * K * 2);
     for (let r = 0; r < rows; r++) {
       const yy = Array.from({ length: ny + 1 }, (_, j) =>
@@ -510,7 +668,7 @@ function fit(
           b = y + r * sy;
         if (!valid[j]) continue;
         let mx = 0;
-        for (let h = k; h < (word ? 1 : digit ? 10 : m) * len; h += len) {
+        for (let h = k; h < (word ? 1 : digit || m) * len; h += len) {
           const i = 4 * h;
           const v = A[i] + a * A[i + 1] + b * A[i + 2] + a * b * A[i + 3];
           Q[h] = v;
@@ -531,7 +689,7 @@ function fit(
     for (let i = 0; i < n; i++) {
       const { Q, len, lo, hi } = V[i],
         prev = V[i - 1];
-      m = V[i].word ? 1 : V[i].digit ? 10 : maxCount;
+      m = V[i].word ? 1 : V[i].digit || maxCount;
       const left = i ? Math.max(0, prev.hi - lo) : 0,
         own = i + 1 < n ? Math.min(len, V[i + 1].lo - lo) : len;
       const values = new Float64Array(m),
@@ -656,7 +814,8 @@ function fit(
         path,
         score:
           sse +
-          (light ? 0.22 : 0.06) * path.reduce((acc, a, i) => acc + (V[i].word ? 0 : prior[a]), 0),
+          (light ? 0.22 : 0.06) *
+            path.reduce((acc, a, i) => acc + (V[i].word || V[i].digit ? 0 : prior[a]), 0),
         error: abs / good,
       };
     }
@@ -678,6 +837,7 @@ function fit(
     return measure(null);
   }
   const variants = [];
+  let transition;
   // A 150% scaled grid samples every 1.5 device pixels. Rounding a
   // 13.5-pixel cell to its bounds does not determine the sampling lattice.
   // Search fractional origins before spending a full dictionary pass.
@@ -775,8 +935,128 @@ function fit(
     // characters. These hypotheses never replace the selected full fit.
     variants.push(...trials.slice(0, 10));
   }
-  if (dark) searchDark();
-  else {
+  if (data.rect?.card) {
+    variants.push(
+      ...require('./fit-card.cjs')({
+        basis,
+        layout,
+        refine,
+        solve,
+        n,
+        raw,
+        N,
+        dict,
+        obs,
+        valid,
+        C,
+        K,
+        rows,
+        cols,
+        extend: !data.count && xg + cols * B - start - f * n >= 7,
+      }),
+    );
+    if (!variants.length) return bad;
+  } else if (dark) {
+    const ctx = {
+      project,
+      cols,
+      rows,
+      step,
+      levels,
+      base,
+      yg,
+      good,
+      dict,
+      data,
+      f,
+      B,
+      L,
+      R,
+      start,
+      xg,
+      small,
+      gw,
+      gh,
+      K,
+      C,
+      N,
+      raw,
+      valid,
+      obs,
+      basis,
+      layout,
+      refine,
+      solve,
+      report,
+    };
+    const searchLatin = () => require('./mixed-dark.cjs')(ctx);
+    const enabled = !data.count && n >= 2 && data.canMix?.();
+    const drift = Math.abs(R - L - 24 * step - f * n);
+    const hasRoom = enabled && f === 21 && rows >= 2 && cols >= 3 && good >= size * 0.8;
+    const long = hasRoom && n >= 15;
+    if (long) {
+      ctx.longLine = true;
+      ctx.longFit = require('./align-line.cjs')(ctx);
+      transition = ctx.longFit?.breakAt;
+      if (ctx.longFit?.plain) variants.push(ctx.longFit.plain);
+      data.mixInfo = { width: R - L - 36 };
+    }
+    const early = enabled && drift > 1 && !long;
+    const multi = hasRoom && !variants.length && n >= 7 && !data.terms?.length;
+    // A regular full-width line or a late change can use the cheaper
+    // detector first. Preserve the other pass for genuinely mixed layouts.
+    const deferMulti = !long ? drift <= 1 : ctx.longFit?.breakAt >= n - 4;
+    let spans = multi && !deferMulti ? require('./multi-runs.cjs')(ctx) : [];
+    if (!spans.length && early) spans = searchLatin();
+    let searched = false;
+    function retryRuns() {
+      searched = true;
+      const runs = require('./sequence.cjs')(ctx);
+      if (runs.length && (!spans.length || runs[0].score < spans[0].score)) spans = runs;
+    }
+    if (hasRoom && !variants.length && (long || drift > 2) && !spans.length) retryRuns();
+    if (long && multi && deferMulti && !spans.length) spans = require('./multi-runs.cjs')(ctx);
+    if (long && !variants.length && !spans.length) spans = searchLatin();
+    if (
+      !variants.length &&
+      (!spans.length ||
+        (!spans[0].freeRun &&
+          !spans[0].multiRun &&
+          (spans[0].error > 0.32 || spans[0].maxError > 0.84)))
+    ) {
+      searchDark();
+      if (
+        !long &&
+        multi &&
+        deferMulti &&
+        !spans.length &&
+        (variants[0].error > 0.34 || variants[0].maxError > 1.15)
+      )
+        spans = require('./multi-runs.cjs')(ctx);
+      if (
+        !spans.length &&
+        !early &&
+        !long &&
+        enabled &&
+        (variants[0].error > 0.34 ||
+          variants[0].maxError > 1.15 ||
+          (data.terms?.length && variants[0].error > 0.29))
+      )
+        spans = searchLatin();
+    }
+    if (
+      hasRoom &&
+      !searched &&
+      !long &&
+      (!spans.length || spans[0].error > 0.35) &&
+      (!variants.length || variants[0].maxError > 1.25 || variants[0].error > 0.38)
+    )
+      retryRuns();
+    if (spans.length && (!variants.length || spans[0].score < variants[0].score)) {
+      variants.length = 0;
+      variants.push(...spans);
+    }
+  } else {
     for (let d = 0; d < 2; d++) {
       report(0.08 + d * 0.35, '建立字形采样模型');
       const V = basis(-d * step, gx, raw, N),
@@ -914,7 +1194,6 @@ function fit(
     f === 14 &&
     data.rect.measured.bubble &&
     n >= 2 &&
-    n <= 26 &&
     (variants[0].error > 0.55 ||
       data.terms?.length ||
       (variants[0].error > 0.36 && Math.abs(R - L - 24 - f * n) > 1))
@@ -923,15 +1202,15 @@ function fit(
   }
 
   let bestFit = variants[0];
-  const missing = 21 * n + 36 - (R - L);
+  const missing = data.rect?.card ? 0 : 21 * n + 36 - (R - L);
   if (
+    !bestFit.mixed &&
     bestFit.error > 0.44 &&
     !green &&
     !small &&
     missing >= 6 &&
     missing <= 11 &&
     n >= 2 &&
-    n <= 38 &&
     dict.rawQ?.length === N * gw * gh &&
     dict.rawD?.length === 10 * gw * gh
   ) {
@@ -944,9 +1223,13 @@ function fit(
       report(0.65 + 0.065 * k, '核对夹有一位半角数字的排版');
       const before = basis(dy, gx, raw, N),
         after = basis(dy, afterGrid, dict.rawQ, N),
-        digits = basis(dy, numericGrid, dict.rawD, 10, true);
+        digits = basis(dy, numericGrid, dict.rawD, 10, 10);
       const tests = [];
-      for (let i = 0; i < n; i++) {
+      // An isolated digit shifts the following full-width lattice. A known
+      // transition keeps the number of full-line trials independent of length.
+      const lo = transition == null ? 0 : Math.max(0, transition - 5);
+      const hi = transition == null ? n : Math.min(n, transition + 4);
+      for (let i = lo; i < hi; i++) {
         const V = before.slice(0, i).concat(digits[i], after.slice(i + 1));
         for (const y of [0.2, 0.58, 0.92]) {
           const p = [0.4, y, -0.0036, -0.025, 0.5];
@@ -1021,7 +1304,12 @@ function fit(
           observed: good / C,
           cells: size / C,
           gaps,
-          near: nearby.map((t) => t.path.map(charAt).join('')),
+          near: nearby
+            .filter((t) => t.path.length === V.length)
+            .map((t) => t.tokens || t.path.map(charAt)),
+          terms: V.filter((v) => v.word?.trim()).map((v) => v.word),
+          mixedSearch: data.mixInfo,
+          tokens: path.map(charAt),
           support: Array.from({ length: rows }, (_, r) =>
             Array.from({ length: cols }, (_, c) =>
               valid[c * K + r * C] ? obs[c * K + r * C] : null,
@@ -1036,9 +1324,18 @@ function fit(
     cols,
     rows,
     block: B,
-    message: V.some((v) => v.digit)
-      ? '已按单个半角数字和中文混排比对，数字需另行核对。'
-      : '按单行等宽中文比对，候选需结合语境核对。',
+    message:
+      data.mixInfo?.strategy === 'multi-run' && bestFit.multiRun
+        ? '按字符宽度连续搜索多段半角文字及空格，再以整行色块复核。数字、拼写和空格请复核。'
+        : bestFit.multiRun
+          ? '按字形分别搜索各段数字或字母，联合比对中间汉字。缩写与数字均需复核。'
+          : bestFit.freeRun
+            ? '按字宽逐字符搜索半角拼写，按整句色块复核。可能有其他同形拼写。'
+            : bestFit.mixed
+              ? '按实际字宽联合比对中文和一段半角文本。英文或数字来自有限候选集，整段计一个位置，需要复核。'
+              : V.some((v) => v.digit)
+                ? '已按单个半角数字和中文混排比对，数字需另行核对。'
+                : '按单行等宽中文比对，候选需结合语境核对。',
   };
 }
 

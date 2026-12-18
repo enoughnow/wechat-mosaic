@@ -6,22 +6,75 @@ The default reuses the embedded data and requires only the Python standard libra
 import argparse
 import base64
 import json
+import re
 from pathlib import Path
+
+from build_web_samples import PROFILES, decode, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'scripts/engine'
 PAGE = ROOT / 'docs/index.html'
 
 
-def embed(name, symbol):
-    text = (ENGINE / (name + '.cjs')).read_text('utf8').strip()
-    text = text.replace("require('./latin.cjs')", "latinTerms")
-    text = text.replace("require('./light.cjs')", "lightRegions")
-    text = text.replace("require('./resize.cjs')", "normalizeScale")
-    text = text.replace("require('./measure.cjs')", "measure")
-    if 'require(' in text or '</script' in text.lower():
-        raise ValueError(f"Unsupported dependency in {name}")
-    return f"const {symbol} = (() => {{\nconst module = {{}};\n{text}\nreturn module.exports;\n}})();"
+IMPORT = re.compile(r"require\('\./([a-z0-9-]+)\.cjs'\)")
+
+
+def bundle(roots, tail):
+    """Bundle local matcher modules in dependency order, without eval or a runtime loader."""
+    imports = {}
+    modules = []
+    def compile_module(m):
+        name = m[1]
+        if name not in imports:
+            source = (ENGINE / (name + '.cjs')).read_text('utf8').strip()
+            symbol = 'wm_' + name.replace('-', '_')
+            body = IMPORT.sub(compile_module, source)
+            modules.append(f"const {symbol} = (() => {{\nconst module = {{}};\n{body}\nreturn module.exports;\n}})();")
+            imports[name] = symbol
+        return imports[name]
+    aliases = '\n'.join(f"const {symbol} = require('./{name}.cjs');" for symbol, name in roots.items())
+    entry = IMPORT.sub(compile_module, aliases + '\n' + tail)
+    result = '\n'.join([*modules, entry])
+    if 'require(' in result or 'process.' in result or '</script' in result.lower():
+        raise ValueError("Unexpected platform dependency in browser modules")
+    return result
+
+
+def shared_code(runner):
+    """Build both entry points from the same run.cjs as the CLI.
+
+    The page shows one selectable box per line. Only its source box and row
+    index cross the worker boundary. Recreate the lazy pixel view in the worker.
+    """
+    def between(start, end):
+        i = runner.index(start)
+        return runner[i:runner.index(end, i)]
+    setup = between('  const boxes = ', ',\n    lib = makeDictionary(opts);')
+    visible = between('  const image = { w, h, rgba };', '  const groups = visible.map')
+    # Fixed Windows templates are available offline on every browser platform.
+    visible = visible.replace("process.platform === 'win32' && ", '')
+    grouping = between('  const groups = visible.map', '  const rows = groups.flat().map')
+    regions = """function locateVisible(rgba, w, h, opts) {
+""" + setup + ';\n' + visible + grouping + """
+  return groups.flat().map(({r,line,group})=>{
+    const [x,y,w,h] = line?.box || r.card?.box || [r.x,r.y,r.w,r.h];
+    if(line)return {x,y,w,h,kind:r.kind,parent:r,group,lineIndex:line.lineIndex,lineCount:line.lineCount};
+    return {...r,x,y,w,h,group};
+  });
+}"""
+    matching = between('function match(', 'function main()')
+    body = between('    try {\n      if (!line) return', '\n  });\n  return { version:')
+    solve = """
+function solveWeb(image, selected, opts, lib, i) {
+    const r=selected.parent || selected, group=selected.group || i+1;
+    const line=selected.parent && require('./multiline.cjs')(image,r,opts)[selected.lineIndex-1];
+    if(selected.parent && !line) throw Error('未能重新定位选中的文字行。');
+""" + body + '\n}'
+    locator = bundle({'locate':'regions'}, regions)
+    worker = bundle({'locate':'regions', 'solveAdaptive':'adaptive', 'fitDark':'dark',
+                     'fitGreen':'green', 'fitRed':'red'},
+                    'const clampError = v => Math.round(v*1000)/1000;\n' + matching + solve)
+    return locator, worker
 
 
 def sync(html, data):
@@ -35,25 +88,24 @@ def sync(html, data):
     for key in ['chars','freq']:
         if values[key] != data[key]:
             raise ValueError("Character order or frequencies differ. Rebuild the dictionary.")
-    for key in ['raw','raw14','raw12','raw13','raw14H','latin','green','rawD','rawQ','red']:
-        if not data[key]:
+    for key in PROFILES:
+        if not data.get(key):
             raise ValueError(f"Missing profile {key}")
+        validate(key, decode(data[key]), data['chars'])
     dictionary = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<',r'\u003c')
-    regions = '\n'.join([embed('light','lightRegions'),embed('measure','measure'), embed('resize','normalizeScale'), embed('regions','locate')])
     runner = (ENGINE / 'run.cjs').read_text('utf8')
-    # Share the CLI's matching and confidence policy. Skip all platform I/O.
-    matching = runner[runner.index('function match('):runner.index('function main()')].strip()
-    if 'require(' in matching or 'process.' in matching or '</script' in matching.lower():
-        raise ValueError("Unexpected dependencies in match()")
-    worker = '\n'.join([regions, embed('adaptive','solveAdaptive'),
-                        embed('latin','latinTerms'), embed('dark','fitDark'),
-                        embed('green','fitGreen'), embed('red','fitRed'),
-                        'const clampError = v => Math.round(v*1000)/1000;', matching,
-                        'const dict='+dictionary+';'])
+    regions, worker = shared_code(runner)
+    worker += '\nconst dict=' + dictionary + ';'
+    adapter = (ROOT/'tools/web_worker.js').read_text('utf8').strip()
+    replace('// BEGIN WEB ADAPTER','// END WEB ADAPTER',adapter)
     replace('// BEGIN SHARED MATCHER','// END SHARED MATCHER',worker)
     replace('// BEGIN SHARED LOCATOR','// END SHARED LOCATOR',regions)
-    sample = base64.b64encode((ROOT / 'tests/mix_app.png').read_bytes()).decode()
-    replace('// BEGIN LIGHT SAMPLE','// END LIGHT SAMPLE',"const lightPNG='data:image/png;base64,"+sample+"';")
+    samples = {}
+    for key, name in [('light','mix_app'), ('mixed','dark_runs'), ('card','dark_card')]:
+        png = base64.b64encode((ROOT / 'tests' / (name + '.png')).read_bytes()).decode()
+        samples[key] = 'data:image/png;base64,' + png
+    replace('// BEGIN LIGHT SAMPLE','// END LIGHT SAMPLE',
+            'const samplePNG=' + json.dumps(samples, separators=(',', ':')) + ';')
     return html
 
 
@@ -69,7 +121,7 @@ if __name__ == '__main__':
     if args.check:
         if updated != page:
             raise SystemExit('Stale HTML. Run python tools/sync_web.py')
-        print('Embedded matcher, dictionary order and light demo verified.')
+        print('Embedded matcher, all profiles and synthetic examples verified.')
     elif updated != page:
         PAGE.write_text(updated, encoding='utf8', newline='\n')
         print('Updated docs/index.html')

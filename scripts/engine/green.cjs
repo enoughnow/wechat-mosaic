@@ -23,7 +23,8 @@ function solveGreen(data, dict, progress) {
   function intensity(pos) {
     const g = rgba[pos + 1];
     if (g < 58 || g > 248 || rgba[pos + 3] < 160) return -1;
-    return Math.abs(rgba[pos] - g * 0.609 - 9.7) < 11 && Math.abs(rgba[pos + 2] - g * 0.618 - 9.45) < 11
+    return Math.abs(rgba[pos] - g * 0.609 - 9.7) < 11 &&
+      Math.abs(rgba[pos + 2] - g * 0.618 - 9.45) < 11
       ? Math.max(0, 242 - g)
       : -1;
   }
@@ -144,8 +145,7 @@ function solveGreen(data, dict, progress) {
   if (right <= left || covered < 1) return fail('请框选打码的文字部分，避免包含多行或头像。');
   const span = right - left + 1,
     count = Math.floor(data.count || span / 2);
-  if (count < 1 || count > 96) return fail('请框选单行短消息，每次最多识别 96 个全角字符。');
-  if (Math.abs(span - count * 2) > 3)
+  if (count < 1 || Math.abs(span - count * 2) > 3)
     return fail('字数和色块列数差异过大，请改用自动字数，或调整框选范围。');
   const phases = [
     [0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 13.5, 14, 14.5, 15, 16, 17],
@@ -232,7 +232,10 @@ function solveGreen(data, dict, progress) {
       for (let k = 0, p = 0; k < N; k++, p += 9) {
         ids[k] = k;
         center[k] =
-          sq(z[p + 3] - t[u + 3]) + sq(z[p + 4] - t[u + 4]) + sq(z[p + 5] - t[u + 5]) + 6 * weights[k];
+          sq(z[p + 3] - t[u + 3]) +
+          sq(z[p + 4] - t[u + 4]) +
+          sq(z[p + 5] - t[u + 5]) +
+          6 * weights[k];
         let val = center[k];
         for (let j = 0; j < 3; j++) {
           const a = z[p + j] - t[u + j],
@@ -313,7 +316,8 @@ function solveGreen(data, dict, progress) {
   const scan = [];
   for (let i = 0; i < configurations.length; i++) {
     scan.push(decode(configurations[i], 110, 38));
-    if (i % 4 === 0) ping(0.13 + (0.67 * (i + 1)) / configurations.length, '比对不同网格起点和字间距');
+    if (i % 4 === 0)
+      ping(0.13 + (0.67 * (i + 1)) / configurations.length, '比对不同网格起点和字间距');
   }
   scan.sort((a, b) => a.value - b.value);
   const finalists = scan

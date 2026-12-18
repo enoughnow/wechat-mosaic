@@ -95,7 +95,7 @@ function outline(raw, w, h, box) {
   if (height < 19 || height > 270 || height > 2.5 * (y1 - y0)) return;
   for (let y = Math.ceil(t + 0.13 * height); y < b - 0.13 * height; y++) {
     if (Math.abs(y - (t + b) * 0.5) < height * 0.12) continue;
-    const a = bounds(y * w * 4, cx, w, 4, 2200);
+    const a = bounds(y * w * 4, cx, w, 4, w + 1);
     if (a) {
       left.push(a[0]);
       right.push(a[1]);
@@ -104,7 +104,7 @@ function outline(raw, w, h, box) {
   if (left.length < 5) return;
   let l = median(left),
     r = median(right);
-  if (r - l < 0.84 * height || r - l > 2200) return;
+  if (r - l < 0.84 * height) return;
   const palette = channels[counts.indexOf(top)];
   let background,
     occ = 0;
@@ -220,7 +220,7 @@ function nearestFits(w, h, bounds, X, Y, nh, pitch) {
       const xx = Math.round(l / sx),
         zz = Math.round(r / sx);
       for (let nw = zz - xx - 1; nw <= zz - xx + 1; nw++) {
-        if (nw > 2000 || nw < 25) continue;
+        if (nw > 15000 || nw < 25) continue;
         const ux = axis(X, l, r, sx, xx, nw, pitch);
         if (!ux) continue;
         const f = (nh * 14) / 36;
@@ -256,7 +256,7 @@ function calibrate(raw, w, h, bounds) {
   }
   const X = edges(dx, left, right),
     Y = edges(dy, up, down);
-  if (X.length < 3 || Y.length < 2 || X.length > 180 || Y.length > 11) return [];
+  if (X.length < 3 || Y.length < 2 || Y.length > 11) return [];
   const types = kind === 'light' ? [36] : kind === 'green' ? [86, 54, 36] : [54, 36];
   const sharp =
     [l, t, r, b].every(Number.isInteger) &&
@@ -282,7 +282,7 @@ function calibrate(raw, w, h, bounds) {
     const wiggle = Math.min(18, Math.ceil(approx * 0.015) + 1);
     for (let nw = approx - wiggle; nw <= approx + wiggle; nw++) {
       const sx = W / nw;
-      if (Math.abs(sx / sy - 1) > 0.034 || nw < 25 || nw > 2000) continue;
+      if (Math.abs(sx / sy - 1) > 0.034 || nw < 25 || nw > 15000) continue;
       const ux = gridAxis(X, l, sx, pitch);
       const err =
         ux.err * 2 +

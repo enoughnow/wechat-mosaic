@@ -1,5 +1,8 @@
 'use strict';
 const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
+// Give the layout filter room to discard thumbnails and quoted text before
+// counting the first 25 visible messages.
+const detectionBudget = 3 * 25;
 function classicRegions(raw, w, h, options) {
   const bounds = (l, t, r, b) => {
     l = clamp(Math.round(l), 0, w - 1);
@@ -181,7 +184,7 @@ function classicRegions(raw, w, h, options) {
     found = found
       .sort((a, b) => a.y - b.y)
       .filter((q) => classify(q) === q.kind)
-      .slice(0, 25);
+      .slice(0, detectionBudget);
     return found;
   }
 
@@ -206,7 +209,7 @@ function classicRegions(raw, w, h, options) {
           return x > 0 && y > 0 && x * y > 0.25 * Math.min(a.w * a.h, b.w * b.h);
         }),
     );
-    return [...lights, ...rest].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, 25);
+    return [...lights, ...rest].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, detectionBudget);
   }
   return hits.length
     ? hits
@@ -219,7 +222,7 @@ function projectBubbles(raw, w, h, initial, measured, options) {
   if (options.fontSize || options.block || options.blockY) return [];
   const projected = [];
   const resize = require('./resize.cjs');
-  for (const r of [...measured.slice(0, 25), ...initial]) {
+  for (const r of [...measured.slice(0, detectionBudget), ...initial]) {
     if (r.kind === 'red' || projected.some((p) => overlap(p, r))) continue;
     const z = resize(raw, w, h, r, options)[0];
     if (!z) continue;
@@ -252,7 +255,36 @@ function overlap(a, b) {
 module.exports = function locate(raw, w, h, options) {
   const initial = classicRegions(raw, w, h, options);
   if (options.mode === 'red' || options.classicOnly) return initial;
-  const measured = require('./measure.cjs')(raw, w, h, options);
+  const measure = require('./measure.cjs');
+  // A long message, nickname and avatar may vote for the page colour
+  // instead of the bubble. Re-measure each enclosed band independently
+  // before the overlap filter can merge neighbouring messages.
+  const measured = measure(raw, w, h, options).flatMap((box) => {
+    if (options.rect || !box.gridFit.bubble) return [box];
+    const bands = initial.filter(
+      (r) =>
+        r.kind === box.kind &&
+        overlap(r, box) &&
+        box.h > 1.6 * r.h &&
+        r.w >= 0.38 * box.w &&
+        r.h >= 24,
+    );
+    if (!bands.length) return [box];
+    const local = [];
+    for (const r of bands) {
+      const tight = measure(raw, w, h, { ...options, mode: r.kind, rect: r });
+      for (const b of tight) {
+        if (
+          b.gridFit.bubble &&
+          b.h < box.h * 0.82 &&
+          overlap(b, r) &&
+          !local.some((p) => overlap(p, b))
+        )
+          local.push(b);
+      }
+    }
+    return local.length ? local : [box];
+  });
   const scaled = projectBubbles(raw, w, h, initial, measured, options);
   const keep = (r) => !scaled.some((p) => overlap(p, r));
   if (!measured.length && !scaled.length) return initial;
@@ -265,7 +297,7 @@ module.exports = function locate(raw, w, h, options) {
     ),
   );
   const result = scaled;
-  for (const box of measured.filter(keep).slice(0, 25)) {
+  for (const box of measured.filter(keep).slice(0, detectionBudget)) {
     let existing;
     for (const r of remaining) {
       if (!overlap(r, box)) continue;
@@ -278,5 +310,5 @@ module.exports = function locate(raw, w, h, options) {
     }
     if (existing?.kind !== 'red') result.push(existing ? { ...existing, adaptiveBox: box } : box);
   }
-  return [...result, ...remaining].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, 25);
+  return [...result, ...remaining].sort((a, b) => a.y - b.y || a.x - b.x).slice(0, detectionBudget);
 };

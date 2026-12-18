@@ -14,7 +14,7 @@ function shapes(box, g, opts) {
   const approx = (h * 14) / 36;
   const length = opts.count || Math.round((w - (h * 2) / 3) / approx);
   const add = (f, n, s = 1, penalty = 0) => {
-    if (f < 10 || f > 42 || n < 1 || n > 40 || (opts.fontSize && opts.fontSize !== f)) return;
+    if (f < 10 || f > 42 || n < 1 || (opts.fontSize && opts.fontSize !== f)) return;
     const bx = Math.round(bw / s),
       by = Math.round(bh / s);
     if (

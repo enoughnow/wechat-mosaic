@@ -19,11 +19,25 @@ function makeDictionary(options) {
   const used = new Set();
   for (const key of [
     'raw',
+    'card21',
+    'card21h',
+    'cardmarks',
     'raw14',
     'raw12',
     'raw13',
     'raw14H',
     'latin',
+    'latin21',
+    'latin21e',
+    'e1',
+    'e3',
+    'e5',
+    'e7',
+    'latin14',
+    'tail21a',
+    'tail21b',
+    'tail14b',
+    'tail14d',
     'rawQ',
     'rawD',
     'red',
@@ -111,6 +125,20 @@ function match(image, rect, options, lib) {
   const f = options.fontSize;
   const oldLight = mode === 'light' && rect.measured && (!f || [12, 13, 14].includes(f));
   if (mode === 'red') return classicMatch(image, rect, options, lib);
+  if (rect.card) {
+    const t = classicMatch(image, rect, options, lib);
+    if (t.grid)
+      return {
+        ...t,
+        box: rect.card.box,
+        surface: 'card',
+        fontFamily: 'Microsoft YaHei',
+        alignedLines: rect.card.refs,
+        status: t.text ? 'review' : 'unmatched',
+        note: '由同一卡片内多行文字的共同左边界定位。' + t.note,
+      };
+    rect = { ...rect, card: undefined };
+  }
   const native =
     !g ||
     !g.bubble ||
@@ -120,12 +148,34 @@ function match(image, rect, options, lib) {
           ([b, height]) =>
             Math.abs(g.bw - b) < 0.51 && Math.abs(g.bh - b) < 0.51 && Math.abs(q.h - height) <= 2,
         ));
+  // Brush edges can form false *vertical* subharmonics. Validate a square
+  // grid independently from the horizontal runs and bubble outline. The
+  // calibrated solver still checks the full boundary and reprojection.
+  const recheck =
+    mode === 'dark' &&
+    !options.font &&
+    g?.bubble &&
+    [
+      [9, 36],
+      [13.5, 54],
+    ].some(
+      ([b, h]) =>
+        (!options.block || options.block === b) &&
+        (!options.blockY || Math.abs(options.blockY - b) <= 0.51) &&
+        Math.abs(g.bw - b) < 0.55 &&
+        (Math.abs(q.h - h) <= 3 || Math.abs(rect.h - h) <= 7),
+    );
   const oldSize = !f || (mode === 'light' ? oldLight : [14, 21].includes(f));
   let prior, failure;
-  if (!rect.normalized && native && oldSize && (mode !== 'light' || oldLight)) {
+  if (!rect.normalized && (native || recheck) && oldSize && (mode !== 'light' || oldLight)) {
     try {
       prior = classicMatch(image, rect, options, lib);
-      if (prior.text && (!f || f === prior.fontSize) && (mode !== 'green' || prior.error <= 1.5))
+      if (
+        prior.text &&
+        (!f || f === prior.fontSize) &&
+        (mode !== 'green' || prior.error <= 1.5) &&
+        (native || (prior.error <= 0.36 && prior.maxError <= 1.25))
+      )
         return describe(prior, options);
       if (prior.text) prior = null;
     } catch (e) {
@@ -146,7 +196,8 @@ function match(image, rect, options, lib) {
   if (g) {
     const attempt = solveAdaptive(q, options, lib.dict, lib.render, lib.progress);
     if (attempt?.text) return attempt;
-    if (prior?.grid && native) return { ...prior, ...(attempt ? { tried: attempt.tried } : {}) };
+    if (prior?.grid && (native || recheck))
+      return { ...prior, ...(attempt ? { tried: attempt.tried } : {}) };
     if (attempt) return attempt;
     return {
       box: [q.x, q.y, q.w, q.h],
@@ -207,7 +258,16 @@ function matchProjected(rect, options, lib) {
 function classicMatch(image, rect, options, lib) {
   const { dict, used } = lib;
   const mode = rect.kind;
-  const settings = { ...image, rect, mode, count: options.count, block: options.block, font: 0 };
+  const settings = {
+    ...image,
+    rect,
+    mode,
+    count: options.count,
+    block: options.block,
+    font: 0,
+    terms: options.terms,
+    canMix: () => !options.font && used.has('DirectWrite') && !used.has('Pillow'),
+  };
   const item = { box: [rect.x, rect.y, rect.w, rect.h], mode, status: 'unmatched', text: null };
   const skip = (note) => ({ ...item, note });
   const red = mode === 'red',
@@ -227,7 +287,7 @@ function classicMatch(image, rect, options, lib) {
     });
     if (rows < 2 || g.useful < Math.max(4, count * 2))
       return skip('有效色块不足两排或列数过少，仅给出实测墨量。');
-    if (count < 1 || count > 48 || count * f > cols * bw + f || bw > f - 2)
+    if (count < 1 || count * f > cols * bw + f || bw > f - 2)
       return skip('网格、字宽或字数不匹配，仅给出实测墨量。');
     const res = solveDark(
       {
@@ -310,6 +370,7 @@ function classicMatch(image, rect, options, lib) {
   if (mode === 'dark' && result.sampling) {
     const a = result.sampling;
     const grid = { cols, rows, block, blockY: block, origin: a.origin };
+    if (a.retained) grid.retainedTiles = a.retained;
     if (a.dx !== undefined) grid.offset = [a.dx, a.dy];
     Object.assign(item, {
       grid,
@@ -321,24 +382,60 @@ function classicMatch(image, rect, options, lib) {
       metric: 'sampled_mae',
       model: [...used],
     });
+    item.layout = 'single-line';
+    if (a.mixedSearch)
+      item.mixedSearch = a.terms?.length
+        ? a.mixedSearch
+        : { width: a.mixedSearch.width, compatibleTerms: a.mixedSearch.compatibleTerms };
+    const tokens = a.tokens || Array.from(text);
+    if (a.terms?.length) {
+      item.latinTerms = a.terms;
+      item.segments = tokens.map((t) => ({
+        text: t,
+        kind: !t.trim() ? 'space' : /^[ -~]+$/.test(t) ? 'latin' : 'cjk',
+      }));
+    }
     const activeRows = a.support.filter((row) => row.some((v) => v > 1)).length;
-    if (activeRows < 2 || a.observed < Math.max(4, text.length * 2))
+    if (activeRows < 2 || a.observed < Math.max(4, tokens.length * 2))
       return skip('有效色块排数或数量不足，仅保留实测数据。');
+    const span = a.mixedSearch;
+    // A poor fixed-advance fit with a non-integral line width may be an
+    // unseen Latin term. Avoid returning a string of arbitrary CJK glyphs.
+    if (
+      span &&
+      !a.terms?.length &&
+      !tokens.some((v) => /^[0-9]$/.test(v)) &&
+      Math.abs(span.width / a.fontSize - Math.round(span.width / a.fontSize)) > 0.09 &&
+      (error > 0.4 || a.maxError > 1.5)
+    )
+      return skip('已尝试中英混排，整句仍不吻合。可能含有词表外文字或其他排版，仅保留实测网格。');
+    if (rect.card && (error > 0.36 || a.maxError > 1.25 || a.observed < a.cells * 0.8))
+      return skip('卡片字形、字数或采样位置不吻合，仅保留网格。');
     if (error > 0.64 || a.maxError > 3.2)
       return skip('已尝试多个采样位置，仍有明显偏差。请检查原图缩放、选区及混排。');
     const uncertain = [];
-    const masked = Array.from(text, (ch, i) => {
-      const other = [...new Set(a.near.map((v) => v[i]).filter((v) => v && v !== ch))];
-      if (other.length || a.gaps[i] < 2.5 || error > 0.48) {
-        const options = [...new Set([ch, ...other, ...alts[i]])];
-        alts[i] = options.slice(0, 5).join('');
-        uncertain.push({ position: i + 1, options: options.slice(0, 3) });
-        return '□';
-      }
-      return ch;
-    }).join('');
+    const masked = tokens
+      .map((ch, i) => {
+        const other = [...new Set(a.near.map((v) => v[i]).filter((v) => v && v !== ch))];
+        if (a.gaps[i] === null) {
+          if (other.length || error > 0.42) {
+            uncertain.push({ position: i + 1, options: [ch, ...other].slice(0, 3) });
+            return '□';
+          }
+          return ch;
+        }
+        if (other.length || a.gaps[i] < 2.5 || error > 0.48) {
+          const options = [...new Set([ch, ...other, ...alts[i]])];
+          alts[i] = options.slice(0, 5).join('');
+          uncertain.push({ position: i + 1, options: options.slice(0, 3) });
+          return '□';
+        }
+        return ch;
+      })
+      .join('');
     const reliable =
       !approximate &&
+      !item.latinTerms &&
       !uncertain.length &&
       error <= 0.32 &&
       a.maxError <= 0.76 &&
@@ -379,13 +476,106 @@ function main() {
     rgba = bytes.subarray(k + 1);
   if (!Number.isInteger(w) || !Number.isInteger(h) || w * h * 4 !== rgba.length)
     throw Error('图片数据长度错误。');
-  const boxes = locate(rgba, w, h, opts),
+  const boxes = require('./filter-avatars.cjs')({ w, h, rgba }, locate(rgba, w, h, opts), opts),
     lib = makeDictionary(opts);
   lib.render = makeProfiles(opts);
   const image = { w, h, rgba };
-  const rows = boxes.map((r, i) => {
+  const detectCard = require('./card.cjs');
+  const cards = [];
+  for (const r of boxes) {
+    const spec = process.platform === 'win32' && detectCard(image, r, opts);
+    if (!spec) continue;
+    if (spec.plain) {
+      r.plain = true;
+      continue;
+    }
+    if (cards.some((c) => c.card.start === spec.start && c.card.yg === spec.yg)) {
+      r.duplicate = true;
+      continue;
+    }
+    r.card = spec;
+    cards.push(r);
+  }
+  const bubbles = boxes.filter((b) => (b.adaptiveBox || b).gridFit?.bubble);
+  const visible = boxes
+    .filter((r) => {
+      if (r.duplicate || r.plain) return false;
+      if (r.card) return true;
+      // A submultiple of the pitch can produce a second measurement of the
+      // same tiles. Compare grid footprints, not enclosing panel rectangles.
+      const grid = (r.adaptiveBox || r).gridFit;
+      if (
+        !opts.rect &&
+        r.kind === 'dark' &&
+        grid?.bw < 8 &&
+        cards.some(({ card }) => {
+          const dx = Math.abs(grid.xg - card.xg);
+          const dy = Math.abs(grid.yg - card.yg);
+          const right = Math.abs(grid.xg + grid.cols * grid.bw - card.xg - card.cols * 13.5);
+          const bottom = Math.abs(grid.yg + grid.rows * grid.bh - card.yg - card.rows * 13.5);
+          const same = dx < 5 && dy < 5 && right < 6 && bottom < 6;
+          const [x, y, w, h] = card.box;
+          return (
+            same ||
+            (r.x <= x + 3 &&
+              r.x + r.w >= x + w - 3 &&
+              r.y <= y + 2 &&
+              r.y + r.h >= y + h - 2 &&
+              grid.rows > 3)
+          );
+        })
+      )
+        return false;
+      if (!bubbles.length || opts.rect || !r.gridFit || r.gridFit.bubble) return true;
+      // A readable quotation contains isolated antialiased strokes, not
+      // repeated two-dimensional solid blocks of intermediate colour.
+      if (r.kind !== 'dark') return true;
+      const edge = Math.max(3, Math.floor(0.63 * Math.min(r.gridFit.bw, r.gridFit.bh)));
+      let flat = 0;
+      for (let y = r.y; y <= r.y + r.h - edge; y++)
+        for (let x = r.x; x <= r.x + r.w - edge; x++) {
+          const i = 4 * (x + w * y);
+          if (rgba[i] < r.gridFit.bg + 4) continue;
+          let ok = true;
+          for (let dy = 0; dy < edge && ok; dy++)
+            for (let dx = 0; dx < edge; dx++)
+              if (Math.abs(rgba[i + 4 * (dx + dy * w)] - rgba[i]) > 2) {
+                ok = false;
+                break;
+              }
+          if (ok && ++flat >= 4) return true;
+        }
+      return false;
+    })
+    .slice(0, 25);
+  const groups = visible.map((r, i) => {
+    const lines =
+      !r.card && !opts.count && !r.normalized ? require('./multiline.cjs')(image, r, opts) : [];
+    return lines.length ? lines.map((line) => ({ r, line, group: i + 1 })) : [{ r, group: i + 1 }];
+  });
+  const rows = groups.flat().map(({ r, line, group }, i) => {
     try {
-      return { index: i + 1, ...match(image, r, opts, lib) };
+      if (!line) return { index: i + 1, messageIndex: group, ...match(image, r, opts, lib) };
+      const item = describe(classicMatch(line.image, line.rect, opts, lib), opts);
+      if (item.text && (item.error > 0.36 || item.maxError > 1.2)) {
+        for (const key of ['masked', 'uncertain', 'charOptions', 'segments', 'latinTerms'])
+          delete item[key];
+        item.text = null;
+        item.status = 'unmatched';
+        item.note = '分行后仍有较大偏差，仅保留网格。';
+      }
+      if (item.text) item.status = 'review';
+      return {
+        index: i + 1,
+        ...item,
+        messageIndex: group,
+        layout: 'multi-line',
+        box: line.box,
+        sourceBox: line.sourceBox,
+        lineIndex: line.lineIndex,
+        lineCount: line.lineCount,
+        note: '同一气泡的第' + line.lineIndex + '行，共' + line.lineCount + '行。' + item.note,
+      };
     } catch (e) {
       return {
         index: i + 1,
@@ -397,7 +587,7 @@ function main() {
       };
     }
   });
-  return { width: w, height: h, rows };
+  return { version: '1.7.3', width: w, height: h, rows };
 }
 try {
   process.stdout.write(JSON.stringify(main()));

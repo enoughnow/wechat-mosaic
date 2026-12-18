@@ -150,7 +150,7 @@ module.exports = function measure(raw, w, h, opts = {}) {
   const out = [];
   for (const a of groups) {
     if (out.length >= 25) break;
-    if (a.lines.length < 2 || a.r - a.l > 2400 || a.b - a.t > 115) continue;
+    if (a.lines.length < 2 || a.b - a.t > 115) continue;
     const span = a.r - a.l;
     const u0 = a.l + Math.floor(span * 0.18),
       u1 = a.r - Math.floor(span * 0.18);
@@ -369,7 +369,7 @@ module.exports = function measure(raw, w, h, opts = {}) {
       return pts;
     }
     const xp = peaks(L + pad, R - pad, T + pad, B - pad, false);
-    if (xp.length < 3 || xp.length > 160) continue;
+    if (xp.length < 3) continue;
     const fx = lattice(xp, +opts.block);
     if (!fx) continue;
     const [bw, ox] = fx;
@@ -382,7 +382,7 @@ module.exports = function measure(raw, w, h, opts = {}) {
     const yStart = oy + bh * Math.floor((T + pad * 0.5 - oy) / bh);
     const cols = Math.ceil((R - pad * 0.5 - xStart) / bw),
       rows = Math.ceil((B - pad * 0.5 - yStart) / bh);
-    if (cols > 160 || rows > 20) continue;
+    if (cols < 1 || rows > 20) continue;
     const ink = [];
     let left = cols,
       right = 0,

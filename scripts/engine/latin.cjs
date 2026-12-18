@@ -26,7 +26,7 @@ module.exports = function terms(atlas, target, extra, fw, bw) {
       x += atlas.readFloatLE(4 * i);
     }
     const count = Math.round((target - x) / fw);
-    if (count < 1 || count > 26 || x < bw + 2 || Math.abs(Math.ceil(x) + fw * count - target) > 1)
+    if (count < 1 || x < bw + 2 || Math.abs(Math.ceil(x) + fw * count - target) > 1)
       continue;
     const shift = Math.round(x * 2) / 2;
     const width = Math.ceil(shift) + 2;
@@ -41,3 +41,4 @@ module.exports = function terms(atlas, target, extra, fw, bw) {
   }
   return spans;
 };
+module.exports.common = common;
